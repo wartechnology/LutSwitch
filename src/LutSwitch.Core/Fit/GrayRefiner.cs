@@ -153,29 +153,56 @@ public sealed class GrayRefiner
         return GrayAnchor.Apply(lut, Wanted, title: "LutSwitch gris affinés à la sonde");
     }
 
-    /// <summary>Base GPU dont les gris envoient le même signal que <paramref name="lut"/> (regamma corrigée en sortie, monotone).</summary>
+    /// <summary>
+    /// Base GPU dont les gris envoient le même signal que <paramref name="lut"/>, blanc compris.
+    /// Si la matrice pousse un canal au-delà de 1 avant le blanc (écrêtage du pipeline : gris clairs et blanc figés),
+    /// la matrice est d'abord réduite et la regamma relue en conséquence (couleurs inchangées), puis chaque entrée
+    /// de la regamma reçoit la sortie de la LUT pour le gris qui y aboutit ; au-delà du blanc (couleurs saturées seulement),
+    /// la pente de la base d'origine est conservée.
+    /// </summary>
     public static NvBase AnchorBase(NvBase b, CubeLut lut, string comment)
     {
+        const int S = 4096;
+        var m = b.Matrix;
+        double Raw(int k, double g) => m[k * 4] * b.DegammaAt(0, g) + m[k * 4 + 1] * b.DegammaAt(1, g) + m[k * 4 + 2] * b.DegammaAt(2, g) + m[k * 4 + 3];
+        double head = Math.Max(1, Enumerable.Range(0, 3).Max(k => Enumerable.Range(0, S + 1).Max(i => Raw(k, i / (double)S))));
+        var matrix = m.Select(v => v / head).ToArray();
         var reg = new double[3][];
+        var notes = new List<string> { comment };
+        if (head > 1 + 1e-9) notes.Add($"matrice réduite de {head:0.0000} (écrêtage avant le blanc supprimé)");
         for (int k = 0; k < 3; k++)
         {
-            var xs = new List<double> { 0 }; var ys = new List<double> { 0 };
-            for (int i = 1; i <= 1023; i++)
+            // trajet des gris dans ce canal : linéaire (après matrice réduite) → sortie voulue (LUT), rendu monotone
+            var ts = new double[S + 1]; var ys = new double[S + 1];
+            double tRun = double.NegativeInfinity, yRun = 0;
+            for (int i = 0; i <= S; i++)
             {
-                double g = i / 1023.0;
-                double x = b.Simulate(Vec3.All(g))[k];
-                double y = Math.Max(ys[^1], lut.SampleTetra(Vec3.All(g))[k]);
-                if (x - xs[^1] <= 1e-6) continue;
-                xs.Add(x); ys.Add(y);
+                double g = i / (double)S;
+                tRun = Math.Max(tRun, Math.Clamp(Raw(k, g) / head, 0, 1));
+                yRun = Math.Max(yRun, Math.Clamp(lut.SampleTetra(Vec3.All(g))[k], 0, 1));
+                ts[i] = tRun; ys[i] = yRun;
             }
-            var f = xs.Count >= 3 ? new Pchip(xs, ys) : null;
-            double xl = xs[^1], yl = ys[^1];
-            double C(double v) => f == null ? v : v <= xl ? f.Eval(v) : xl >= 1 ? yl : yl + (v - xl) * (1 - yl) / (1 - xl);
+            double t0 = ts[0], tw = ts[S], yw = ys[S];
+            double Old(double t) => NvBase.Interp(b.Regamma[k], Math.Min(1, t * head));
+            double oldW = Old(tw);
             var dst = new double[NvBase.N];
-            double run = 0;
-            for (int i = 0; i < NvBase.N; i++) { run = Math.Max(run, Math.Clamp(C(b.Regamma[k][i]), 0, 1)); dst[i] = run; }
+            double run = 0; int j = 0;
+            for (int i = 0; i < NvBase.N; i++)
+            {
+                double t = i / (double)(NvBase.N - 1), y;
+                if (t <= t0) y = t0 > 0 ? ys[0] * t / t0 : ys[0];
+                else if (t <= tw)
+                {
+                    while (j < S && ts[j + 1] < t) j++;
+                    double span = ts[j + 1] - ts[j];
+                    y = span > 1e-12 ? ys[j] + (ys[j + 1] - ys[j]) * (t - ts[j]) / span : ys[j + 1];
+                }
+                else y = yw + (Old(t) - oldW);
+                run = Math.Max(run, Math.Clamp(y, 0, 1));
+                dst[i] = run;
+            }
             reg[k] = dst;
         }
-        return b.WithRegamma(reg, comment);
+        return new NvBase(b.Degamma, matrix, reg, b.Comments.Concat(notes)) { SourcePath = b.SourcePath };
     }
 }

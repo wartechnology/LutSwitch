@@ -412,3 +412,24 @@ public class HealthTests
         Assert.Contains(dwm, i => i.Level == LutSwitch.Core.HealthLevel.Bad && i.Action == "reapply");
     }
 }
+
+public class AnchorBaseTests
+{
+    [Fact]
+    public void Base_qui_ecretait_avant_le_blanc_rejoint_le_blanc_de_la_LUT()
+    {
+        // matrice qui pousse le rouge à 1 dès 96 % de gris : l'ancienne base figeait le rouge des gris clairs et du blanc
+        var lin = Enumerable.Range(0, LutSwitch.Core.Nvidia.NvBase.N).Select(i => i / 1023.0).ToArray();
+        var b = new LutSwitch.Core.Nvidia.NvBase(new[] { lin, (double[])lin.Clone(), (double[])lin.Clone() },
+            new double[] { 1.04, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.98, 0 },
+            new[] { lin.Select(v => v * 0.98).ToArray(), (double[])lin.Clone(), (double[])lin.Clone() });
+        var lut = LutSwitch.Core.Icc.CubeLut.FromFunction(33, c => new LutSwitch.Core.Color.Vec3(c.X, c.Y * 0.99, c.Z * 0.985));
+        var a = LutSwitch.Core.Fit.GrayRefiner.AnchorBase(b, lut, "test");
+        foreach (var g in new[] { 0.3, 0.7, 0.97, 0.99, 1.0 })
+        {
+            var x = a.Simulate(LutSwitch.Core.Color.Vec3.All(g)); var y = lut.SampleTetra(LutSwitch.Core.Color.Vec3.All(g));
+            Assert.True(Math.Abs(x.X - y.X) < 0.002 && Math.Abs(x.Y - y.Y) < 0.002 && Math.Abs(x.Z - y.Z) < 0.002, $"gris {g} : base {x} / LUT {y}");
+        }
+        Assert.True(a.Matrix.Max() <= 1.0 + 1e-9);
+    }
+}
