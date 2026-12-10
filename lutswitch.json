@@ -1,0 +1,73 @@
+{
+  "display": "ULTRAGEAR",
+  "inputsDir": "inputs",
+  "outputDir": "profiles",
+  "displayIcc": "ULTRAGEAR+ #1 2026-11-24 19-04 S XYZLUT+MTX.icm",
+  "sdrReferenceCube": "LG_Rec709_Puissance_g24_v1.cube",
+  "hdr": {
+    "dwmLutPath": "D:\\HDR-LUT\\dwm_lut_is_back\\v1.2.4\\DwmLutGUI.exe",
+    "startArguments": "-apply -minimize",
+    "stopArguments": "-disable -exit",
+    "timeoutSeconds": 15,
+    "manageDwmLut": true
+  },
+  "profiles": [
+    {
+      "id": "sdr709-24",
+      "name": "SDR Rec709 g2.4",
+      "kind": "sdr",
+      "primaries": "rec709",
+      "gamma": 2.4,
+      "shadowToe": 32,
+      "referenceCube": "LG_Rec709_Puissance_g24_v1.cube",
+      "hotkey": "Ctrl+Alt+1"
+    },
+    {
+      "id": "sdr709-26",
+      "name": "SDR Rec709 g2.6",
+      "kind": "sdr",
+      "primaries": "rec709",
+      "gamma": 2.6,
+      "shadowToe": 32,
+      "hotkey": "Ctrl+Alt+2"
+    },
+    {
+      "id": "sdrP3-24",
+      "name": "SDR P3 g2.4",
+      "kind": "sdr",
+      "primaries": "native",
+      "gamma": 2.4,
+      "shadowToe": 32,
+      "hotkey": "Ctrl+Alt+3"
+    },
+    {
+      "id": "sdrP3-26",
+      "name": "SDR P3 g2.6",
+      "kind": "sdr",
+      "primaries": "native",
+      "gamma": 2.6,
+      "shadowToe": 32,
+      "hotkey": "Ctrl+Alt+4"
+    },
+    {
+      "id": "hdr-desktop",
+      "name": "HDR bureau",
+      "kind": "hdr",
+      "primaries": "rec709",
+      "gamma": 2.4,
+      "shadowToe": 32,
+      "hotkey": "Ctrl+Alt+5"
+    }
+  ],
+  "hotkeys": {
+    "nextProfile": "Ctrl+Alt+0",
+    "toggleGameMode": "Ctrl+Alt+F11",
+    "addForegroundGame": "Ctrl+Alt+F10"
+  },
+  "gameMode": {
+    "enabled": true,
+    "pollIntervalMs": 2000,
+    "restoreDelaySeconds": 5
+  },
+  "games": []
+}

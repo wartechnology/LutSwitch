@@ -1,0 +1,494 @@
+using LutSwitch.App;
+using LutSwitch.Core;
+using LutSwitch.Core.Color;
+using LutSwitch.Core.Fit;
+using LutSwitch.Core.Icc;
+using LutSwitch.Core.Localization;
+using LutSwitch.Core.Measure;
+using LutSwitch.Core.Modes;
+using LutSwitch.Core.Nvidia;
+using LutSwitch.Core.Patterns;
+using LutSwitch.Core.Probe;
+using LutSwitch.Core.Report;
+using LutSwitch.Core.Windows;
+using LutSwitch.Core.Wizard;
+
+namespace LutSwitch;
+
+/// <summary>
+/// Fenêtre principale (WPF, projet LutSwitch.App) : le tray en est l'hôte. Assistant et vérification suspendent la réconciliation
+/// (le sémaphore <c>_op</c> est tenu) pour que la boucle 2 s ne réapplique pas un profil pendant la mesure.
+/// </summary>
+sealed partial class TrayApp : IAppHost
+{
+    MainWindow? _window;
+
+    public event Action? CancelRequested;
+    /// <summary>Annule la mesure en cours (Échap global, menu du tray).</summary>
+    void RequestMeasureCancel()
+    {
+        Log.Info("Mesure : annulation demandée (Échap ou menu)");
+        CancelRequested?.Invoke();
+    }
+
+    /// <summary>Propriétaire des boîtes de dialogue : la fenêtre LutSwitch si elle est ouverte (sinon la boîte s'ouvrait derrière elle).</summary>
+    IWin32Window? DialogOwner()
+    {
+        if (_window is not { IsVisible: true }) return null;
+        var h = new System.Windows.Interop.WindowInteropHelper(_window).Handle;
+        return h == IntPtr.Zero ? null : new HandleOwner(h);
+    }
+    sealed class HandleOwner(IntPtr h) : IWin32Window { public IntPtr Handle { get; } = h; }
+    public event EventHandler? StatusChanged;
+
+    void OpenWindow()
+    {
+        if (_window != null) { _window.Activate(); return; }
+        _window = new MainWindow(this);
+        System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(_window);
+        _window.Closed += (_, _) => _window = null;
+        _window.Show();
+        _window.Activate();
+    }
+
+    void RaiseStatus() { try { StatusChanged?.Invoke(this, EventArgs.Empty); } catch (Exception ex) { Log.Error($"Fenêtre : {ex.Message}"); } }
+
+    Settings IAppHost.Settings => _cfg;
+
+    HostStatus IAppHost.Status => new(
+        _display?.FriendlyName ?? _cfg.Display,
+        V2Mode,
+        Def(_cfg.ActiveProfile)?.Name,
+        V2Mode != null ? _ctl?.LastCheck : _cscActive ? new BaseCheck(true, true, 0, "LutSwitch 1") : null,
+        _plan != null && _plan.DwmKind != DwmLutKind.None ? $"{_plan.DwmKind} ({Path.GetFileName(_plan.DwmLut)})" : null,
+        _mode == ColorMode.Hdr,
+        _busy);
+
+    Task IAppHost.SelectModeAsync(AppMode? mode) => SelectModeCoreAsync(mode);
+    void IAppHost.RestoreAll() => RestoreAll();
+    void IAppHost.SaveSettings() => SaveConfig();
+    IReadOnlyList<ScreenInfo> IAppHost.Screens()
+    {
+        var gui = DwmLutConfig.Read(_cfg.Hdr.DwmLutPath);
+        return Displays.GetActive().Select(d =>
+        {
+            var m = gui.FirstOrDefault(x => x.Path.Equals(d.DevicePath, StringComparison.OrdinalIgnoreCase));
+            bool piloted = _display != null && d.DevicePath.Equals(_display.DevicePath, StringComparison.OrdinalIgnoreCase);
+            bool nv; try { nv = NvPipeline.IsNvidia(d); } catch { nv = false; }
+            return new ScreenInfo(d.FriendlyName, d.GdiName, piloted, m?.SdrLut, m?.HdrLut, nv, Core.Probe.CorrectionsDb.ManufacturerId(d.DevicePath));
+        }).ToList();
+    }
+    Task<string> IAppHost.ToggleHdrAsync() => ToggleHdrAsync();
+    void IAppHost.Open(string path) => Shell(path);
+    string? IAppHost.ArgyllBin() => ArgyllTools.Locate(_cfg.Calibration.ArgyllBin);
+
+    ProbeOptions ProbeOpts() => new()
+    {
+        Correction = _cfg.Calibration.Correction,
+        DisplayType = string.IsNullOrWhiteSpace(_cfg.Calibration.DisplayType) ? null : _cfg.Calibration.DisplayType,
+        Port = _cfg.Calibration.ProbePort,
+        Session = _cfg.Calibration.FastProbe,
+    };
+
+    PatternSettings PatternOpts() => new()
+    {
+        Settle = TimeSpan.FromMilliseconds(_cfg.Calibration.SettleMs),
+        Readings = Math.Max(1, _cfg.Calibration.Readings),
+        WindowArea = Math.Clamp(_cfg.Calibration.WindowPercent / 100, 0.01, 1),
+        Background = Core.Patterns.Apl.ParseBackground(_cfg.Calibration.Background).Mode,
+        BackgroundLevel = Core.Patterns.Apl.ParseBackground(_cfg.Calibration.Background).Level,
+    };
+
+    static ColorTarget TargetOf(ProfileDef d)
+    {
+        var rec = d.Primaries.Equals("rec709", StringComparison.OrdinalIgnoreCase);
+        return new ColorTarget(rec ? Primaries.Rec709 : Primaries.P3D65, d.Gamma, TransferKind.Power, $"{(rec ? "Rec709" : "P3")} γ{d.Gamma:0.0}");
+    }
+
+    ProfileDef ActiveSdrProfile()
+    {
+        var def = Def(_cfg.ActiveProfile);
+        if (def == null || def.IsHdr) def = _cfg.Profiles.FirstOrDefault(p => !p.IsHdr);
+        return def ?? throw new InvalidOperationException("aucun profil SDR dans la configuration");
+    }
+
+    sealed class Lease : IDisposable
+    {
+        Action? _a;
+        public Lease(Action a) => _a = a;
+        public void Dispose() { Interlocked.Exchange(ref _a, null)?.Invoke(); }
+    }
+
+    /// <summary>Prend la main : réconciliation suspendue, tout neutre (base + DWM), fenêtre de mires ouverte. Rendue par le bail.</summary>
+    async Task<(DisplayInfo D, PatternWindow Win, Lease L)> AcquireMeasurementAsync(bool neutralize, DisplayInfo? other = null)
+    {
+        var piloted = Display() ?? throw new InvalidOperationException($"écran « {_cfg.Display} » introuvable");
+        var d = other ?? piloted;
+        if ((other == null ? _mode : Displays.GetColorState(d).Mode) == ColorMode.Hdr) throw new InvalidOperationException($"désactivez le HDR Windows sur {d.FriendlyName} avant de mesurer en SDR");
+        if (!await _op.WaitAsync(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("LutSwitch est occupé, réessayez");
+        _busy = true;
+        try
+        {
+            if (neutralize && V2Mode != null)
+            {
+                // DWM (résidu / LUT) retiré : les mesures doivent voir la base seule.
+                var none = ModePlanner.Plan(new PlanInput(AppMode.None, false, null));
+                await Task.Run(() => Controller(piloted).Apply(none, ModePlanner.DwmState.Empty, LoadBase));
+            }
+            if (neutralize && other != null && NvPipeline.IsNvidia(other) && NvPipeline.State(other).IsActive)
+            {
+                // autre écran NVIDIA : sa base est retirée pour mesurer l'écran nu (remise par la réconciliation à la fin)
+                await Task.Run(() => NvPipeline.Neutral(other, Log.Info));
+                _otherBase[other.DevicePath] = null;
+            }
+            var win = await PatternWindow.OpenAsync(d.GdiName, PatternOpts());
+            // Échap n'importe où = annuler la mesure (raccourci global retiré à la fin)
+            var esc = _hotkeys.RegisterTemp("Escape", RequestMeasureCancel);
+            var ui = SynchronizationContext.Current;
+            var lease = new Lease(() =>
+            {
+                if (esc is { } id) { if (ui != null) ui.Post(_ => _hotkeys.Unregister(id), null); else _hotkeys.Unregister(id); }
+                try { win.Dispose(); } catch { }
+                _ctl?.Invalidate();
+                _planSig = null;
+                _appliedId = null;
+                _busy = false;
+                _op.Release();
+                _ = ReconcileAsync();
+            });
+            return (d, win, lease);
+        }
+        catch
+        {
+            _busy = false;
+            _op.Release();
+            throw;
+        }
+    }
+
+    ProfilingReuse.Found? IAppHost.PreviousMeasure(string? screen)
+    {
+        try
+        {
+            var d = screen == null ? Display() : Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(screen, StringComparison.OrdinalIgnoreCase));
+            return d == null ? null : ProfilingReuse.Find(_cfg.OutputPath, $"{d.DevicePath}|{d.FriendlyName}", TimeSpan.FromDays(7));
+        }
+        catch { return null; }
+    }
+
+    async Task<WizardSetup> IAppHost.CreateWizardAsync(string? screen, string? reuseTi3)
+    {
+        var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
+        if (screen != null) return await CreateScreenWizardAsync(bin, screen, reuseTi3);
+        var def = ActiveSdrProfile();
+        var assets = ProfileResolver.Resolve(_cfg, def, autoResidual: false);
+        NvBase? current = assets.NvBase != null ? NvBase.Load(assets.NvBase) : null;
+        var (d, win, measureLease) = await AcquireMeasurementAsync(neutralize: true);
+        IDisposable lease = measureLease;
+        try
+        {
+            var probe = ProbeOpts().CreateProbe(bin);
+            lease = new Both(lease, probe as IDisposable);   // la sonde vit le temps de l'assistant
+            var session = new MeasureSession(win, probe, PatternOpts());
+            var profiling = new ArgyllProfilingBackend(bin, ProbeOpts(), ArgyllDisplays.Resolve(bin, d.GdiName), _cfg.Calibration.ProfilingPatches, Log.Info)
+                { BeforeMeasure = () => (probe as SpotreadSessionProbe)?.Release(), ScreenId = $"{d.DevicePath}|{d.FriendlyName}", ReuseTi3 = reuseTi3 };
+            var wiz = new CalibrationWizard(new NvPipelineApplier(d, Log.Info), session, profiling, _cfg.Calibration);
+            Log.Info($"Assistant : profil {def.Name}, écran {d.FriendlyName}, base de départ {assets.NvBase ?? "aucune"}");
+            return new WizardSetup(wiz, TargetOf(def), _cfg.OutputPath, _cfg.InputPath(_cfg.DisplayIcc), current, assets.FullLut, def) { Lease = lease };
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Assistant sur un autre écran : profil Argyll → LUT → (écran NVIDIA) base optimisée, mesurée sur cet écran.</summary>
+    async Task<WizardSetup> CreateScreenWizardAsync(string bin, string screen, string? reuseTi3)
+    {
+        var target = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(screen, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"écran « {screen} » introuvable");
+        bool nv; try { nv = NvPipeline.IsNvidia(target); } catch { nv = false; }
+        var def = ActiveSdrProfile();
+        var (d, win, measureLease) = await AcquireMeasurementAsync(neutralize: true, target);
+        IDisposable lease = measureLease;
+        try
+        {
+            var probe = ProbeOpts().CreateProbe(bin);
+            lease = new Both(lease, probe as IDisposable);
+            var session = new MeasureSession(win, probe, PatternOpts());
+            var profiling = new ArgyllProfilingBackend(bin, ProbeOpts(), ArgyllDisplays.Resolve(bin, d.GdiName), _cfg.Calibration.ProfilingPatches, Log.Info)
+                { BeforeMeasure = () => (probe as SpotreadSessionProbe)?.Release(), ScreenId = $"{d.DevicePath}|{d.FriendlyName}", ReuseTi3 = reuseTi3 };
+            IBaseApplier applier = nv ? new NvPipelineApplier(d, Log.Info) : new NoBaseApplier();
+            var wiz = new CalibrationWizard(applier, session, profiling, _cfg.Calibration, nv ? null : new WizardTuning { SkipLoop = true });
+            var safe = string.Concat(d.FriendlyName.Select(c => char.IsLetterOrDigit(c) ? c : '_'));
+            var outDir = Path.Combine(_cfg.OutputPath, "ecrans", safe);
+            Directory.CreateDirectory(outDir);
+            Log.Info($"Assistant : écran {d.FriendlyName} ({(nv ? "NVIDIA : profil + LUT + base GPU" : "hors NVIDIA : profil + LUT DWM")}), cible {def.Name}");
+            return new WizardSetup(wiz, TargetOf(def), outDir, null, null, null, def) { Lease = lease, Screen = d.FriendlyName, Nvidia = nv };
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    void IAppHost.Reapply()
+    {
+        _baseCache.Clear();
+        _ctl?.Invalidate(); _planSig = null; _appliedId = null;
+        foreach (var k in _otherBase.Keys.ToList()) _otherBase[k] = null;
+        Log.Info("Calibrations : fichiers changés, réapplication");
+    }
+
+    void IAppHost.WizardCommitted(WizardOutcome o)
+    {
+        Log.Info($"Assistant terminé : base {o.BaseFile}, LUT {o.Lut ?? "—"}, résidu {o.Residual ?? "—"}, rapport {o.Report ?? "—"}");
+        _baseCache.Clear();
+        SaveConfig();
+    }
+
+    async Task<VerifyResult> IAppHost.VerifyAsync(bool full, CancellationToken ct)
+    {
+        var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
+        var def = ActiveSdrProfile();
+        var target = TargetOf(def);
+        var assets = ProfileResolver.Resolve(_cfg, def);
+        // Vérification de ce qui est affiché : on ne neutralise rien (la réconciliation est seulement suspendue).
+        var (d, win, lease) = await AcquireMeasurementAsync(neutralize: false);
+        var probe = ProbeOpts().CreateProbe(bin);
+        using (lease)
+        using (probe as IDisposable)
+        {
+            var session = new MeasureSession(win, probe, PatternOpts());
+            var plan = full ? MeasurementPlans.FullVerify() : MeasurementPlans.QuickVerify();
+            VerifyResult v;
+            if (assets.NvBase != null && V2Mode is not AppMode.DwmOnly and not AppMode.None)
+                v = await new Calibrator(new NvPipelineApplier(d, Log.Info), session, Log.Info).VerifyAsync(NvBase.Load(assets.NvBase), plan, target, null, ct);
+            else
+            {
+                var set = await session.RunAsync(plan, null, ct, "vérification");
+                var sc = Scoring.Score(set, target);
+                bool active = NvPipeline.State(d).IsActive;
+                v = new VerifyResult(new BaseCheck(active, !active, 0, active ? "base GPU active (non attendue dans ce mode)" : "base GPU neutre (attendu)"), sc, set,
+                    MeasureReport.Markdown(sc, "Vérification"));
+            }
+            var report = Path.Combine(_cfg.OutputPath, $"verification-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+            Directory.CreateDirectory(_cfg.OutputPath);
+            File.WriteAllText(report, $"Mode {(V2Mode is { } m ? Loc.ModeName(m) : "LutSwitch 1")}, profil {def.Name}\n\n" + v.Markdown);
+            _cfg.LastVerification = new LastVerification
+            {
+                Date = DateTime.Now, Profile = def.Name, Report = report,
+                GrayMean = v.Score.GrayStats.Mean, GrayMax = v.Score.GrayStats.Max, ColorMean = v.Score.PrimStats.Mean, ColorMax = v.Score.PrimStats.Max,
+            };
+            SaveConfig();
+            return v;
+        }
+    }
+
+    async Task<CalibrationRecord> IAppHost.RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct)
+    {
+        var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
+        var lutPath = r.Lut3D ?? throw new InvalidOperationException(Loc.T("cal.refine.nolut"));
+        DisplayInfo? other = null;
+        if (r.Screen != null)
+            other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
+        var dir = Path.GetDirectoryName(lutPath)!;
+        var icc = Path.Combine(dir, "ecran.icm");
+        if (!File.Exists(icc)) icc = _cfg.InputPath(_cfg.DisplayIcc);
+        if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
+        var model = new IccDisplayModel(IccFile.Load(icc));
+        var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
+        var target = TargetOf(def);
+        var start = CubeLut.Load(lutPath);
+        Log.Info($"Affinage des gris : {lutPath} (modèle {Path.GetFileName(icc)}, cible {def.Name})");
+        // base GPU neutre et DWM coupé : les mires envoient à l'écran exactement le signal que la LUT enverrait
+        var (d, win, lease) = await AcquireMeasurementAsync(neutralize: true, other);
+        var probe = ProbeOpts().CreateProbe(bin);
+        GrayRefineResult res;
+        using (lease)
+        using (probe as IDisposable)
+        {
+            var session = new MeasureSession(win, probe, PatternOpts());
+            int pass = 0;
+            var refiner = new GrayRefiner(model, target, m => { Log.Info(m); progress.Report(m); });
+            res = await refiner.RunAsync(start, async (signals, c) =>
+            {
+                pass++;
+                var plan = signals.Select((s, i) => new Patch($"gris {i}", s, i == signals.Count - 1 ? PatchKind.White : PatchKind.Other)).ToList();
+                var prog = new Progress<MeasureProgress>(p => progress.Report(Loc.F("cal.refine.progress", pass, p.Done, p.Total, p.Remaining.TotalMinutes)));
+                var set = await session.RunAsync(plan, prog, c, "affinage des gris");
+                return set.Items.Select(m => m.Xyz).ToArray();
+            }, ct);
+        }
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmm");
+        var lutOut = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(lutPath)}_gris-sonde-{stamp}.cube");
+        res.Lut.Save(lutOut, "LutSwitch gris affinés à la sonde");
+        string? baseOut = null;
+        if (r.NvBase != null && File.Exists(r.NvBase))
+        {
+            baseOut = Path.Combine(Path.GetDirectoryName(r.NvBase)!, $"{Path.GetFileNameWithoutExtension(r.NvBase)}_gris-sonde-{stamp}.nvbase");
+            GrayRefiner.AnchorBase(NvBase.Load(r.NvBase), res.Lut, $"gris repris de {Path.GetFileName(lutOut)} (affinage sonde)").Save(baseOut);
+        }
+        var report = Path.Combine(dir, $"gris-sonde-{stamp}.md");
+        File.WriteAllText(report, res.Markdown());
+        Log.Info($"Affinage des gris terminé : {res.History[0].GrayMean:0.00} → {res.GrayMean:0.00} ; {res.StopReason}");
+        return new CalibrationRecord
+        {
+            Screen = r.Screen, ProfileId = r.ProfileId, Source = "sonde-gris", Name = Loc.F("cal.refine.name", res.History[0].GrayMean, res.GrayMean),
+            NvBase = baseOut ?? r.NvBase, Lut3D = lutOut, Report = report, GrayMean = res.GrayMean, GrayMax = res.GrayMax,
+        };
+    }
+    async Task<List<HealthItem>> IAppHost.CheckHealthAsync()
+    {
+        // lecture seulement, mais jamais en même temps qu'une application (même verrou que la réconciliation)
+        if (!await _op.WaitAsync(5000)) return new List<HealthItem> { new(HealthLevel.Ok, Loc.T("health.busy")) };
+        List<HealthItem> items;
+        try { items = await Task.Run(() => Health.Evaluate(CollectHealth())); }
+        finally { _op.Release(); }
+        if (Health.Worst(items) != HealthLevel.Bad && !_busy)
+        {
+            var drv = Health.NvidiaDriver(); var win = Health.WindowsBuild();
+            if (drv != _cfg.SeenDriver || win != _cfg.SeenWindows) { _cfg.SeenDriver = drv; _cfg.SeenWindows = win; SaveConfig(); }
+        }
+        foreach (var i in items.Where(i => i.Level != HealthLevel.Ok)) Log.Info($"Bilan ({i.Level}) : {i.Text}");
+        return items;
+    }
+
+    /// <summary>Relit l'état réel : pipeline NVIDIA, moteur DWM, versions, fichiers, calibration en service. Ne modifie rien.</summary>
+    HealthInput CollectHealth()
+    {
+        var d = Display();
+        var h = new HealthInput
+        {
+            DisplayFound = d != null, Display = _cfg.Display, Busy = _busy, Hdr = d != null && Displays.GetColorState(d).Mode == ColorMode.Hdr,
+            Driver = Health.NvidiaDriver(), LastDriver = _cfg.SeenDriver, Windows = Health.WindowsBuild(), LastWindows = _cfg.SeenWindows,
+            ArgyllFound = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) != null,
+        };
+        if (d == null || _busy) return h;
+        var plan = _plan;
+        bool expectBase = V2Mode != null && plan?.NvBase != null && !h.Hdr;
+        BaseCheck? chk = null; bool unexpected = false;
+        try
+        {
+            if (expectBase) chk = NvPipeline.Verify(d, LoadBase(plan!.NvBase!));
+            else if (V2Mode != null && !h.Hdr && NvPipeline.IsNvidia(d)) unexpected = NvPipeline.State(d).IsActive;
+        }
+        catch (Exception ex) { chk = new BaseCheck(false, false, 0, ex.Message); }
+        var screens = new List<(string, BaseCheck?)>();
+        foreach (var e in _cfg.DwmEngine.Screens.Where(e => e.UsesBase && !string.IsNullOrWhiteSpace(e.NvBase)))
+        {
+            var o = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(e.Display, StringComparison.OrdinalIgnoreCase));
+            if (o == null || o.DevicePath == d.DevicePath) continue;
+            try { if (NvPipeline.IsNvidia(o) && Displays.GetColorState(o).Mode != ColorMode.Hdr) screens.Add((e.Display, NvPipeline.Verify(o, NvBase.Load(_cfg.InputPath(e.NvBase!))))); }
+            catch (Exception ex) { screens.Add((e.Display, new BaseCheck(false, false, 0, ex.Message))); }
+        }
+        int luts = 0; bool force = false;
+        try
+        {
+            var dir = Path.Combine(Core.Dwm.DwmInjector.Root, "luts");
+            if (Directory.Exists(dir)) luts = Directory.GetFiles(dir, "*.cube").Length;
+            force = File.Exists(Path.Combine(Core.Dwm.DwmInjector.Root, "force_composition.on"));
+        }
+        catch { }
+        Core.Dwm.DwmStatus? st = null;
+        try { if (Core.Dwm.DwmInjector.IsLoaded() == true) st = Core.Dwm.DwmIpc.QueryStatus(1500); } catch { }
+        var missing = new List<string>();
+        var def = Def(_cfg.ActiveProfile);
+        if (def != null && !def.IsHdr)
+            foreach (var f in new[] { def.NvBase, def.Lut3D, def.ResidualLut })
+                if (!string.IsNullOrWhiteSpace(f) && !File.Exists(_cfg.InputPath(f))) missing.Add(f);
+        foreach (var e in _cfg.DwmEngine.Screens.Where(e => e.Mode is not null and not "none"))
+            foreach (var f in new[] { e.UsesBase ? e.NvBase : null, e.SdrLut })
+                if (!string.IsNullOrWhiteSpace(f) && !File.Exists(_cfg.InputPath(f))) missing.Add(f);
+        DateTime? cal = def == null ? null : _cfg.Calibrations.Where(r => r.Screen == null && r.ProfileId == def.Id && CalibrationHistory.IsActive(_cfg, r)).Select(r => (DateTime?)r.Date).FirstOrDefault();
+        return h with
+        {
+            ExpectBase = expectBase, BaseReadback = chk, UnexpectedBase = unexpected, ScreenBases = screens,
+            ExpectedDwmLuts = luts, ExpectedForceComposition = force, Dwm = st, MissingFiles = missing, CalibrationDate = cal,
+        };
+    }
+
+    /// <summary>Bilan 30 s après le démarrage (après la première application) : notification seulement s'il y a un problème.</summary>
+    async Task StartupHealthAsync()
+    {
+        try
+        {
+            var items = await ((IAppHost)this).CheckHealthAsync();
+            if (Health.Worst(items) == HealthLevel.Bad)
+                Notify(L("health.notify") + "\n" + items.First(i => i.Level == HealthLevel.Bad).Text, ToolTipIcon.Warning);
+        }
+        catch (Exception ex) { Log.Error($"Bilan de santé : {ex.Message}"); }
+    }
+    string IAppHost.Import(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        var inputs = _cfg.ResolveDir(_cfg.InputsDir);
+        Directory.CreateDirectory(inputs);
+        var dest = Path.Combine(inputs, Path.GetFileName(path));
+        if (!Path.GetFullPath(path).Equals(Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+        {
+            if (File.Exists(dest)) throw new InvalidOperationException($"{Path.GetFileName(dest)} existe déjà dans {inputs} (rien n'est écrasé)");
+            File.Copy(path, dest);
+        }
+        var def = ActiveSdrProfile();
+        string msg;
+        switch (ext)
+        {
+            case ".cube":
+                Core.Icc.CubeLut.Load(dest);                       // valide le fichier
+                def.Lut3D = Path.GetFileName(dest);
+                def.ResidualLut = null;                       // recalculé automatiquement pour la base du profil
+                msg = $"LUT 3D {Path.GetFileName(dest)} → profil {def.Name}";
+                break;
+            case ".nvbase":
+                NvBase.Load(dest);
+                def.NvBase = Path.GetFileName(dest);
+                def.ResidualLut = null;
+                msg = $"base GPU {Path.GetFileName(dest)} → profil {def.Name}";
+                break;
+            case ".chc":
+            {
+                var sc = Scoring.Score(ChcFile.Load(dest).ToSet(), TargetOf(def));
+                msg = $"mesures HCFR : gris {sc.GrayStats}, couleurs {sc.PrimStats}";
+                break;
+            }
+            case ".ti3":
+                msg = $"mesures Argyll : {Ti3File.Load(dest).ToSet().Items.Count} patchs copiés dans {inputs}";
+                break;
+            default:
+                throw new InvalidOperationException("format non reconnu (.cube, .nvbase, .chc, .ti3)");
+        }
+        SaveConfig();
+        _ctl?.Invalidate(); _planSig = null;
+        Log.Info("Import : " + msg);
+        return msg;
+    }
+
+    string IAppHost.Export(string folder)
+    {
+        var def = ActiveSdrProfile();
+        var a = ProfileResolver.Resolve(_cfg, def);
+        int n = 0;
+        foreach (var f in new[] { a.NvBase, a.FullLut, a.ResidualLut })
+        {
+            if (f == null) continue;
+            var dest = Path.Combine(folder, Path.GetFileName(f));
+            if (File.Exists(dest)) continue;   // jamais d'écrasement
+            File.Copy(f, dest); n++;
+        }
+        return $"{n} fichier(s) du profil {def.Name} exporté(s) vers {folder}";
+    }
+
+    Task<LatencyReport> IAppHost.LatencyTestAsync(GameEntry game, CancellationToken ct) => LatencyTestCoreAsync(game, ct);
+
+    /// <summary>Libère deux ressources ensemble (bail de mesure + sonde).</summary>
+    sealed class Both : IDisposable
+    {
+        readonly IDisposable _a; readonly IDisposable? _b;
+        public Both(IDisposable a, IDisposable? b) { _a = a; _b = b; }
+        public void Dispose() { try { _b?.Dispose(); } finally { _a.Dispose(); } }
+    }
+}

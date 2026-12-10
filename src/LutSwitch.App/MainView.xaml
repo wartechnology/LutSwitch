@@ -1,0 +1,1071 @@
+<UserControl x:Class="LutSwitch.App.MainView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:LutSwitch.App"
+             FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="Vis" />
+    <l:InverseBoolToVisibility x:Key="NotVis" />
+    <!-- thème clair par défaut ; Theme.Apply remplace ces pinceaux (clair / sombre / comme Windows) -->
+    <SolidColorBrush x:Key="Bg" Color="#F6F6F3" />
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Surface2" Color="#FBFBF9" />
+    <SolidColorBrush x:Key="HoverOverlay" Color="#0F000000" />
+    <SolidColorBrush x:Key="Line" Color="#E4E3DD" />
+    <SolidColorBrush x:Key="LineStrong" Color="#D9D8D1" />
+    <SolidColorBrush x:Key="Text" Color="#1C1D21" />
+    <SolidColorBrush x:Key="Muted" Color="#5E6068" />
+    <SolidColorBrush x:Key="Accent" Color="#3B5BDB" />
+    <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AccentSoft" Color="#EDF1FD" />
+    <SolidColorBrush x:Key="TabOn" Color="#1C1D21" />
+    <SolidColorBrush x:Key="TabOnText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Ok" Color="#2F7A55" />
+    <SolidColorBrush x:Key="Warn" Color="#B54708" />
+    <SolidColorBrush x:Key="Bad" Color="#B42318" />
+
+    <!-- couleur du texte explicite (l'héritage ne suit pas toujours le changement de thème sur les onglets déjà construits) -->
+    <Style TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="20,16" />
+      <Setter Property="Margin" Value="0,0,0,14" />
+    </Style>
+    <Style x:Key="H1" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style x:Key="H2" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="LineHeight" Value="19" />
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+
+    <!-- boutons : pilule, survol par voile -->
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="16,7" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="MinWidth" Value="90" />
+      <Setter Property="Background" Value="{DynamicResource Surface2}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" SnapsToDevicePixels="True">
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="18" />
+              <Border x:Name="Over" Background="{DynamicResource HoverOverlay}" CornerRadius="18" Visibility="Collapsed" />
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Over" Property="Visibility" Value="Visible" /></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Opacity" Value="0.8" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <!-- carte de mode (accueil) -->
+    <Style x:Key="ModeCard" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource Surface2}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="Root" SnapsToDevicePixels="True">
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" />
+              <Border x:Name="Over" Background="{DynamicResource HoverOverlay}" CornerRadius="14" Visibility="Collapsed" />
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Over" Property="Visibility" Value="Visible" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsActive}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Surface}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+          <Setter Property="BorderThickness" Value="2" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- onglets : barre du haut avec le nom de l'appli + onglets en pilule -->
+    <Style TargetType="TabControl">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="24,10">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Left" Text="{l:T app.title}" Foreground="{DynamicResource Text}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,26,0" />
+                  <TabPanel IsItemsHost="True" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <ContentPresenter ContentSource="SelectedContent" Margin="{TemplateBinding Padding}" />
+            </DockPanel>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Grid Margin="0,0,4,0">
+              <Border x:Name="B" CornerRadius="16" Background="Transparent" />
+              <Border x:Name="Over" CornerRadius="16" Background="{DynamicResource HoverOverlay}" Visibility="Collapsed" />
+              <ContentPresenter x:Name="H" ContentSource="Header" Margin="14,6" TextElement.FontWeight="SemiBold" TextElement.Foreground="{DynamicResource Muted}" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Over" Property="Visibility" Value="Visible" /></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{DynamicResource TabOn}" />
+                <Setter TargetName="Over" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="H" Property="TextElement.Foreground" Value="{DynamicResource TabOnText}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- champs -->
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="CaretBrush" Value="{DynamicResource Text}" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <ControlTemplate x:Key="ComboToggle" TargetType="ToggleButton">
+      <Border x:Name="B" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="8" SnapsToDevicePixels="True">
+        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.6" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Muted}" /></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Padding" Value="10,5,28,5" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid x:Name="Root">
+              <ToggleButton Template="{StaticResource ComboToggle}" Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
+              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
+              <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                        Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Margin="0,4,0,0" Padding="4">
+                  <ScrollViewer SnapsToDevicePixels="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" /></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ItemBase" TargetType="Control">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource ItemBase}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="B" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold" /></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource AccentSoft}" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style TargetType="ListBoxItem" BasedOn="{StaticResource ItemBase}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="B" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+              <ContentPresenter />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource HoverOverlay}" /></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource AccentSoft}" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel x:Name="Root" Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="{DynamicResource LineStrong}" Background="{DynamicResource Surface}" VerticalAlignment="Center">
+                <Path x:Name="Mark" Data="M3,7.5 L6,10.5 L12,4" Stroke="{DynamicResource AccentText}" StrokeThickness="2" Visibility="Collapsed" />
+              </Border>
+              <ContentPresenter x:Name="C" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+              <Trigger Property="HasContent" Value="False"><Setter TargetName="C" Property="Margin" Value="0" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid x:Name="Root" Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Grid Width="18" Height="18" VerticalAlignment="Top" Margin="0,1,0,0">
+                <Ellipse x:Name="Ring" Stroke="{DynamicResource LineStrong}" StrokeThickness="1.5" Fill="{DynamicResource Surface}" />
+                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource AccentText}" Visibility="Collapsed" />
+              </Grid>
+              <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Ring" Property="Fill" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ProgressBar">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      <Setter Property="Background" Value="{DynamicResource Surface2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    </Style>
+    <Style TargetType="DataGrid">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="RowBackground" Value="{DynamicResource Surface}" />
+      <Setter Property="AlternatingRowBackground" Value="{DynamicResource Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource Line}" />
+      <Setter Property="VerticalGridLinesBrush" Value="Transparent" />
+      <Setter Property="HeadersVisibility" Value="Column" />
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="8,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,0" />
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+          <Setter Property="Foreground" Value="{DynamicResource Text}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- barres de défilement fines -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="MinWidth" Value="10" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Margin="2" Background="{DynamicResource LineStrong}" /></ControlTemplate></Thumb.Template></Thumb>
+              </Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto" />
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="Height" Value="10" />
+          <Setter Property="MinHeight" Value="10" />
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Track x:Name="PART_Track" IsDirectionReversed="False">
+                  <Track.Thumb>
+                    <Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Margin="2" Background="{DynamicResource LineStrong}" /></ControlTemplate></Thumb.Template></Thumb>
+                  </Track.Thumb>
+                </Track>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <TabControl x:Name="Tabs" Padding="16,12,16,8">
+
+      <!-- ═══════════════ ACCUEIL ═══════════════ -->
+      <TabItem Header="{l:T tab.home}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,4,12,12">
+          <StackPanel>
+            <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Headline}" FontSize="28" FontWeight="Bold" Margin="0,4,0,2" />
+            <TextBlock Foreground="{DynamicResource Muted}" FontSize="14" TextWrapping="Wrap">
+              <Run Text="{Binding DisplayName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ModeLine, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ProfileLine, Mode=OneWay}" />
+            </TextBlock>
+            <TextBlock Text="{Binding BaseLine}" Margin="0,4,0,18" TextWrapping="Wrap">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                  <Setter Property="Foreground" Value="{DynamicResource Ok}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding BaseBad}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource Bad}" />
+                      <Setter Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+
+            <!-- bilan de santé -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                  <Button DockPanel.Dock="Right" Content="{l:T health.refresh}" Command="{Binding HealthRefreshCommand}" Margin="0" />
+                  <TextBlock VerticalAlignment="Center" FontSize="15" FontWeight="Bold">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <Setter Property="Foreground" Value="{DynamicResource Ok}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding HealthLevel}" Value="Warn"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></DataTrigger>
+                          <DataTrigger Binding="{Binding HealthLevel}" Value="Bad"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                    <Run Text="{l:T health.title}" Foreground="{DynamicResource Text}" /><Run Text="  " /><Run Text="{Binding HealthSummary, Mode=OneWay}" />
+                  </TextBlock>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding HealthRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,3">
+                        <Button DockPanel.Dock="Right" Content="{Binding ActionLabel}" Visibility="{Binding HasAction, Converter={StaticResource Vis}}"
+                                Command="{Binding DataContext.HealthActionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="8,0,0,0" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Icon}" Width="22" FontWeight="Bold">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                              <Setter Property="Foreground" Value="{DynamicResource Ok}" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level}" Value="Warn"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Bad"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Text}" Foreground="{DynamicResource Text}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <!-- modes -->
+            <TextBlock Style="{StaticResource H2}" Text="{l:T mode.title}" />
+            <ItemsControl ItemsSource="{Binding Modes}" Margin="0,0,-10,8">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource ModeCard}" Command="{Binding Select}" MinHeight="92">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Name}" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,4" />
+                      <TextBlock Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" LineHeight="16">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Warn}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Style="{StaticResource Body}" Foreground="{DynamicResource Warn}" Text="{l:T mode.dwm.warning}"
+                       Visibility="{Binding DwmWarning, Converter={StaticResource Vis}}" />
+
+            <!-- latence en jeu -->
+            <Border Style="{StaticResource Card}" Margin="0,8,0,14">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="{l:T home.lat.measure}" Command="{Binding MeasureLatencyCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T home.lat.title}" FontWeight="Bold" FontSize="15" />
+                    <TextBlock Text="{Binding LatencyWhen}" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                  </DockPanel>
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T home.lat.none}" Margin="0,6,0,0"
+                             Visibility="{Binding HasLatency, Converter={StaticResource NotVis}}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasLatency, Converter={StaticResource Vis}}">
+                    <StackPanel Margin="0,0,32,0">
+                      <TextBlock Style="{StaticResource Label}" Text="{l:T home.lat.present}" />
+                      <TextBlock Text="{Binding LatencyMode}" FontWeight="Bold" FontSize="14">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                            <Setter Property="Foreground" Value="{DynamicResource Ok}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding LatencyComposed}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,32,0">
+                      <TextBlock Style="{StaticResource Label}" Text="{l:T home.lat.input}" />
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding LatencyInput}" FontWeight="Bold" FontSize="20" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,32,0">
+                      <TextBlock Style="{StaticResource Label}" Text="{l:T home.lat.p99}" />
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding LatencyP99}" FontWeight="SemiBold" FontSize="14" />
+                    </StackPanel>
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource Label}" Text="{l:T home.lat.fps}" />
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding LatencyFps}" FontWeight="SemiBold" FontSize="14" />
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock Text="{Binding LatencyMessage}" Style="{StaticResource Hint}" Margin="0,6,0,0" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <!-- écrans -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,6">
+                  <Button DockPanel.Dock="Right" Content="{l:T home.screens.edit}" Click="GoScreens" Margin="0" />
+                  <TextBlock Foreground="{DynamicResource Text}" Text="{l:T home.screens}" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding ScreenRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,8">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding Mode.Label}" Foreground="{DynamicResource Muted}" />
+                          <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <!-- état -->
+            <Border Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="170" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="1" Text="{l:T home.state}" Foreground="{DynamicResource Muted}" Margin="0,2" />
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="1" Grid.Column="1" Text="{Binding DwmLine}" Margin="0,2" TextWrapping="Wrap" />
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="2" Grid.Column="1" Text="{Binding HdrLine}" Margin="0,2" />
+                <TextBlock Grid.Row="3" Text="{l:T home.lastDe}" Foreground="{DynamicResource Muted}" Margin="0,2" />
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="3" Grid.Column="1" Text="{Binding LastDeltaE}" TextWrapping="Wrap" Margin="0,2" />
+              </Grid>
+            </Border>
+
+            <StackPanel Orientation="Horizontal">
+              <Button Content="{l:T home.openReport}" Command="{Binding OpenReportCommand}" />
+              <Button Content="{Binding HdrToggleLabel}" Command="{Binding HdrToggleCommand}" />
+              <Button Content="{l:T home.restore}" Command="{Binding RestoreCommand}" />
+            </StackPanel>
+            <TextBlock Foreground="{DynamicResource Text}" Text="{Binding HomeMessage}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="4,6,0,0" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- ═══════════════ ASSISTANT ═══════════════ -->
+      <TabItem Header="{l:T tab.wizard}">
+        <DockPanel Margin="12">
+          <!-- étapes -->
+          <Border DockPanel.Dock="Left" Width="200" Style="{StaticResource Card}" Margin="0,0,12,0" VerticalAlignment="Top">
+            <ItemsControl ItemsSource="{Binding Steps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Title}" Margin="0,4">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsDone}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ok}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                            <Setter Property="FontWeight" Value="Bold" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+
+          <!-- navigation -->
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="{l:T common.back}" Command="{Binding BackCommand}" />
+            <Button Content="{l:T common.next}" Command="{Binding NextCommand}" Style="{StaticResource Primary}" Margin="0" />
+          </StackPanel>
+
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Grid>
+              <!-- 1 sonde -->
+              <Border Style="{StaticResource Card}" Visibility="{Binding IsStep1, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T wiz.step1}" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.intro}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.screen}" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding WizardScreens}" SelectedItem="{Binding WizardScreen}" DisplayMemberPath="Label" Width="420" />
+                    <Button Content="{l:T wiz.place}" Click="PlaceWindow" Margin="8,0,0,0" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Body}" Text="{l:T wiz.probe.text}" />
+                  <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.probe.tech}" Margin="0,8,0,4" />
+                  <ComboBox ItemsSource="{Binding Techs}" SelectedItem="{Binding Tech}" DisplayMemberPath="Label" Width="380" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.probe.ccss}" Margin="0,12,0,4" />
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="{l:T common.browse}" Click="BrowseCorrection" Margin="8,0,0,0" />
+                    <TextBox Text="{Binding Correction, UpdateSourceTrigger=LostFocus}" Padding="4" />
+                  </DockPanel>
+                  <TextBlock Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Text="{l:T wiz.probe.ccss.needed}" Margin="0,4,0,0"
+                             Visibility="{Binding CorrectionHintVisible, Converter={StaticResource Vis}}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="{l:T wiz.online}" Command="{Binding SearchOnlineCommand}" />
+                    <Button Content="{l:T wiz.online.import}" Command="{Binding ImportOnlineCommand}" />
+                    <Button Content="{l:T wiz.online.site}" Command="{Binding OpenOnlineCommand}" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Hint}" Text="{Binding OnlineMessage}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  <DockPanel Margin="0,4,0,0">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.online.filter}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding OnlineFilter, UpdateSourceTrigger=PropertyChanged}" Padding="4" />
+                  </DockPanel>
+                  <ListBox ItemsSource="{Binding OnlineCorrections}" SelectedItem="{Binding SelectedOnlineCorrection}" DisplayMemberPath="Label" MaxHeight="160" Margin="0,4,0,0" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.online.hint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.probe.argyll}" Margin="0,12,0,4" />
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding ArgyllStatus}" />
+                </StackPanel>
+              </Border>
+
+              <!-- 2 réglages -->
+              <Border Style="{StaticResource Card}" Visibility="{Binding IsStep2, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T wiz.step2}" />
+                  <TextBlock Style="{StaticResource Body}" Text="{l:T wiz.settings.text}" />
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding SettingsAdvice}" />
+                </StackPanel>
+              </Border>
+
+              <!-- 3 mesure -->
+              <Border Style="{StaticResource Card}" Visibility="{Binding IsStep3, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T wiz.step3}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.screen}" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{Binding WizardScreen.Label}" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.measure.choice}" />
+                  <RadioButton GroupName="path" IsChecked="{Binding PathRefine}" IsEnabled="{Binding CanRefine}" Margin="0,4">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding QuickLabel}" FontWeight="SemiBold" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.measure.quick.hint}" Margin="0" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton GroupName="path" IsChecked="{Binding PathFull}" Margin="0,4">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding FullLabel}" FontWeight="SemiBold" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.measure.full.hint}" Margin="0" />
+                    </StackPanel>
+                  </RadioButton>
+                  <CheckBox Margin="26,2,0,2" IsChecked="{Binding RefineGrays}" IsEnabled="{Binding PathFull}">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.refine}" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.refine.hint}" Margin="0" />
+                    </StackPanel>
+                  </CheckBox>
+                  <CheckBox Margin="26,2,0,6" IsChecked="{Binding ReuseMeasure}" Content="{Binding PreviousMeasureLabel}"
+                            Visibility="{Binding HasPreviousMeasure, Converter={StaticResource Vis}}" IsEnabled="{Binding PathFull}" />
+                  <RadioButton GroupName="path" IsChecked="{Binding PathFiles}" Margin="0,4" Visibility="{Binding CanFiles, Converter={StaticResource Vis}}">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.files}" FontWeight="SemiBold" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.files.hint}" Margin="0" />
+                    </StackPanel>
+                  </RadioButton>
+                  <StackPanel Margin="24,4,0,4" Visibility="{Binding PathFiles, Converter={StaticResource Vis}}">
+                    <DockPanel Margin="0,2">
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.files.icc}" Width="110" VerticalAlignment="Center" />
+                      <Button DockPanel.Dock="Right" Content="{l:T common.browse}" Command="{Binding PickFilesIccCommand}" Margin="8,0,0,0" />
+                      <TextBox Text="{Binding FilesIcc, UpdateSourceTrigger=PropertyChanged}" Padding="4" />
+                    </DockPanel>
+                    <DockPanel Margin="0,2">
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.files.lut}" Width="110" VerticalAlignment="Center" />
+                      <Button DockPanel.Dock="Right" Content="{l:T common.browse}" Command="{Binding PickFilesLutCommand}" Margin="8,0,0,0" />
+                      <TextBox Text="{Binding FilesLut, UpdateSourceTrigger=PropertyChanged}" Padding="4" />
+                    </DockPanel>
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Text="{l:T wiz.measure.donttouch}" Margin="0,8,0,4" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.cancel.hint}" Margin="0,0,0,8" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Content="{l:T wiz.measure.start}" Command="{Binding StartCommand}" Style="{StaticResource Primary}" />
+                    <Button Content="{l:T common.cancel}" Command="{Binding CancelCommand}" />
+                  </StackPanel>
+                  <ProgressBar Height="8" Margin="0,12,0,4" Minimum="0" Maximum="1" Value="{Binding WizardFraction, Mode=OneWay}"
+                               IsIndeterminate="{Binding WizardIndeterminate, Mode=OneWay}"
+                               Visibility="{Binding WizardBusy, Converter={StaticResource Vis}}" />
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding WizardMessage}" />
+                </StackPanel>
+              </Border>
+
+              <!-- 4 calcul -->
+              <Border Style="{StaticResource Card}" Visibility="{Binding IsStep4, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T wiz.step4}" />
+                  <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.compute.title}" />
+                  <Grid Margin="0,4,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Foreground="{DynamicResource Text}" Grid.Column="1" Text="{l:T wiz.compute.before}" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="2" Text="{l:T wiz.compute.after}" FontWeight="SemiBold" Foreground="{DynamicResource Ok}" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding Preview}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid Margin="0,3">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Label}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Before}" Foreground="{DynamicResource Muted}" />
+                          <TextBlock Grid.Column="2" Text="{Binding After}" FontWeight="SemiBold" Foreground="{DynamicResource Ok}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding FilesSummary}" TextWrapping="Wrap" Margin="0,8,0,0"
+                             Visibility="{Binding FilesSummaryVisible, Converter={StaticResource Vis}}" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.legend}" Margin="0,10,0,0" />
+                </StackPanel>
+              </Border>
+
+              <!-- 5 appliquer -->
+              <Border Style="{StaticResource Card}" Visibility="{Binding IsStep5, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T wiz.step5}" />
+                  <TextBlock Style="{StaticResource Body}" Text="{l:T wiz.apply.text}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,4,0,8" Visibility="{Binding IsOtherScreen, Converter={StaticResource Vis}}">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.apply.mode}" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding ScreenModeChoices}" SelectedItem="{Binding ScreenModeChoice}" DisplayMemberPath="Label" Width="380" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                    <Button Content="{l:T wiz.apply.button}" Command="{Binding ApplyCommand}" Style="{StaticResource Primary}" />
+                    <Button Content="{l:T common.cancel}" Command="{Binding CancelCommand}" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding ApplyMessage}" FontWeight="SemiBold" />
+                  <StackPanel Visibility="{Binding Applied, Converter={StaticResource Vis}}" Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Hint}" Text="{l:T cal.afterwizard}" />
+                    <Button Content="{l:T cal.see}" Click="GoCalibrations" HorizontalAlignment="Left" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </ScrollViewer>
+        </DockPanel>
+      </TabItem>
+
+      <!-- ═══════════════ VÉRIFIER ═══════════════ -->
+      <TabItem Header="{l:T tab.verify}">
+        <StackPanel Margin="12">
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource H1}" Text="{l:T verify.title}" />
+              <TextBlock Style="{StaticResource Body}" Text="{l:T verify.text}" />
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                <Button Content="{Binding VerifyQuickLabel}" Command="{Binding VerifyQuickCommand}" Style="{StaticResource Primary}" />
+                <Button Content="{Binding VerifyFullLabel}" Command="{Binding VerifyFullCommand}" />
+                <Button Content="{l:T home.openReport}" Command="{Binding OpenVerifyReportCommand}" />
+              </StackPanel>
+              <ProgressBar Height="8" IsIndeterminate="True" Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" Margin="0,0,0,6" />
+              <TextBlock Style="{StaticResource Body}" Text="{Binding VerifyMessage}" FontWeight="SemiBold" />
+              <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.legend}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </TabItem>
+
+      <!-- ═══════════════ CALIBRATIONS ═══════════════ -->
+      <TabItem Header="{l:T tab.calibrations}">
+        <DockPanel Margin="12">
+          <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource H1}" Text="{l:T cal.title}" />
+              <TextBlock Style="{StaticResource Body}" Text="{l:T cal.text}" />
+              <TextBlock Style="{StaticResource Hint}" Text="{l:T cal.refine.hint}" />
+              <TextBlock Style="{StaticResource Hint}" Text="{l:T cal.anchor.hint}" />
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <Button Content="{l:T cal.add}" Click="AddCalibration" />
+              </StackPanel>
+              <ProgressBar Height="8" IsIndeterminate="True" Visibility="{Binding CalBusy, Converter={StaticResource Vis}}" Margin="0,6,0,0" />
+              <DockPanel Margin="0,6,0,0">
+                <Button DockPanel.Dock="Right" Content="{l:T common.cancel}" Command="{Binding CancelCalCommand}" Visibility="{Binding CalBusy, Converter={StaticResource Vis}}" />
+                <TextBlock Style="{StaticResource Body}" Text="{Binding CalMessage}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
+            </StackPanel>
+          </Border>
+          <ListBox ItemsSource="{Binding CalRows}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="4,6">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Target}" FontWeight="SemiBold" FontSize="14" />
+                    <TextBlock Foreground="{DynamicResource Muted}" Text="{Binding Title}" />
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Scores}" />
+                    <TextBlock Foreground="{DynamicResource Muted}" Text="{Binding Files}" TextTrimming="CharacterEllipsis" FontSize="11" />
+                    <WrapPanel Margin="0,6,0,0">
+                    <Button Content="{l:T cal.use}" Style="{StaticResource Primary}" Command="{Binding DataContext.UseCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                            Visibility="{Binding IsInactive, Converter={StaticResource Vis}}" />
+                    <TextBlock Text="{l:T cal.active}" Foreground="{DynamicResource Ok}" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,12,0"
+                               Visibility="{Binding IsActive, Converter={StaticResource Vis}}" />
+                    <Button Content="{l:T cal.refine}" Command="{Binding DataContext.RefineCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                            ToolTip="{l:T cal.refine.hint}" Visibility="{Binding HasLut, Converter={StaticResource Vis}}" />
+                    <Button Content="{l:T cal.anchor}" Click="AnchorGrays" Tag="{Binding}" ToolTip="{l:T cal.anchor.hint}"
+                            Visibility="{Binding HasLut, Converter={StaticResource Vis}}" />
+                    <Button Content="{l:T cal.folder}" Command="{Binding DataContext.OpenCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" />
+                    <Button Content="{l:T cal.forget}" Command="{Binding DataContext.ForgetCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                            Visibility="{Binding IsInactive, Converter={StaticResource Vis}}" />
+                  </WrapPanel>
+                  </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+
+      <!-- ═══════════════ JEUX ═══════════════ -->
+      <TabItem Header="{l:T tab.games}">
+        <DockPanel Margin="12">
+          <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource H1}" Text="{l:T games.title}" />
+              <TextBlock Style="{StaticResource Body}" Text="{l:T games.text}" />
+              <StackPanel Orientation="Horizontal">
+                <CheckBox Content="{l:T games.auto}" IsChecked="{Binding GameModeEnabled}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                <Button Content="{l:T games.add}" Click="AddGame" />
+              </StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="{l:T games.compose.hint}" Margin="0,8,0,0" />
+                <TextBlock Style="{StaticResource Hint}" Text="{l:T games.latency.hint}" Margin="0,4,0,0" />
+            </StackPanel>
+          </Border>
+          <DataGrid ItemsSource="{Binding Games}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                    GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}" BorderBrush="{DynamicResource Line}" RowHeight="34">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="{l:T games.exe}" Binding="{Binding Name}" IsReadOnly="True" Width="2*" />
+              <DataGridTemplateColumn Header="{l:T games.profile}" Width="1.5*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding Profile, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Label" Margin="2" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="{l:T games.compose}" Width="Auto">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <CheckBox IsChecked="{Binding ForceComposition, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="{l:T games.latency}" Width="2*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Left" Content="▶" MinWidth="30" Padding="6,2" Margin="2"
+                              Command="{Binding DataContext.LatencyCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Latency}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Latency}" />
+                    </DockPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Width="Auto">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Button Content="{l:T games.remove}" MinWidth="0" Padding="8,2" Margin="2"
+                            Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
+
+      <!-- ═══════════════ AVANCÉ ═══════════════ -->
+      <TabItem Header="{l:T tab.advanced}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+          <StackPanel>
+            <Border Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="260" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource H1}" Text="{l:T adv.title}" Grid.ColumnSpan="2" />
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="1" Text="{l:T adv.lutSize}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.LutSize}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.lutSize.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="2" Text="{l:T adv.damping}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.Damping}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.damping.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="3" Text="{l:T adv.iterations}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.MaxIterations}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.iterations.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="4" Text="{l:T adv.settle}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.SettleMs}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.settle.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="5" Text="{l:T adv.readings}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.Readings}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.readings.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="6" Text="{l:T adv.window}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding Cal.WindowPercent}" Width="80" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.window.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="7" Text="{l:T adv.argyll}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="7" Grid.Column="1" Margin="0,3,0,8">
+                  <TextBox Text="{Binding ArgyllBinSetting, UpdateSourceTrigger=LostFocus}" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.argyll.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="8" Text="{l:T adv.language}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="8" Grid.Column="1" Margin="0,3,0,8">
+                  <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" DisplayMemberPath="Label" Width="220" HorizontalAlignment="Left" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="9" Text="{l:T adv.theme}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="9" Grid.Column="1" Margin="0,3,0,8">
+                  <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding ThemeChoice}" DisplayMemberPath="Label" Width="220" HorizontalAlignment="Left" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="260" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource H1}" Text="{l:T adv.screen.title}" Grid.ColumnSpan="2" />
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="1" Text="{l:T adv.smooth}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,3,0,8">
+                  <ComboBox ItemsSource="{Binding SmoothingChoices}" SelectedItem="{Binding Smoothing}" DisplayMemberPath="Label" IsEnabled="{Binding HasSdrProfile}" Width="260" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.smooth.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Foreground="{DynamicResource Text}" Grid.Row="2" Text="{l:T adv.dither}" Margin="0,9,12,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,3,0,8">
+                  <ComboBox ItemsSource="{Binding DitherChoices}" SelectedItem="{Binding Dither}" DisplayMemberPath="Label" Width="260" HorizontalAlignment="Left" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.dither.hint}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Text="{l:T adv.screen.hint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                <CheckBox Grid.Row="4" Grid.ColumnSpan="2" Content="{l:T adv.hdrLut}" IsChecked="{Binding HdrDesktopLut}" Margin="0,10,0,0" />
+                <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Text="{l:T adv.hdrLut.hint}" Margin="26,4,0,0" />
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="{l:T scr.refresh}" Command="{Binding RefreshScreensCommand}" />
+                  <TextBlock Style="{StaticResource H1}" Text="{l:T scr.title}" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding ScreenRows}" Margin="0,6,0,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="0,6">
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="260" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                          <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Mode}" DisplayMemberPath="Label" Width="300" HorizontalAlignment="Left" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Text="{Binding ModeHint}" Margin="260,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="260,4,0,0" Visibility="{Binding IsOther, Converter={StaticResource Vis}}">
+                          <TextBlock Style="{StaticResource Hint}" Text="{Binding LutText}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                          <Button Content="{l:T scr.pickSdr}" Command="{Binding PickSdrCommand}" />
+                          <Button Content="{l:T scr.pickHdr}" Command="{Binding PickHdrCommand}" />
+                          <Button Content="{l:T scr.clear}" Command="{Binding ClearCommand}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="260,4,0,0" Visibility="{Binding IsNvidiaOther, Converter={StaticResource Vis}}">
+                          <TextBlock Style="{StaticResource Hint}" Text="{Binding BaseText}" VerticalAlignment="Center" Margin="0,0,10,0" MaxWidth="420" TextWrapping="Wrap" />
+                          <Button Content="{l:T scr.compute}" Command="{Binding ComputeBaseCommand}" />
+                          <Button Content="{l:T scr.pickBase}" Command="{Binding PickBaseCommand}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Style="{StaticResource Hint}" Text="{l:T scr.hint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                  <Button Content="{l:T adv.save}" Command="{Binding SaveAdvancedCommand}" Style="{StaticResource Primary}" />
+                  <Button Content="{l:T adv.import}" Click="ImportFile" />
+                  <Button Content="{l:T adv.export}" Click="ExportFiles" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.import.hint}" />
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                  <TextBlock Foreground="{DynamicResource Text}" Text="{l:T adv.update}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBox Text="{Binding UpdateRepo, UpdateSourceTrigger=LostFocus}" Width="220" Margin="0,3" />
+                  <Button Content="{l:T adv.update.check}" Command="{Binding CheckUpdateCommand}" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Body}" Text="{Binding AdvancedMessage}" FontWeight="SemiBold" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- ═══════════════ AIDE ═══════════════ -->
+      <TabItem Header="{l:T tab.help}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+          <ItemsControl ItemsSource="{Binding Help}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Card}">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource H2}" Text="{Binding Title}" />
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Body}" Margin="0" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

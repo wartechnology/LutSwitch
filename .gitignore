@@ -1,0 +1,40 @@
+# Compilation
+bin/
+obj/
+x64/
+.vs/
+*.user
+dist/
+artifacts/
+native/lutdwm/vcpkg_installed/
+TestResults/
+
+# Dépôts git imbriqués (gardent leur propre historique) : colordwm-fix (branche valentin-fix)
+# et novideo_srgb-base (branche valentin-base). Le moteur DWM est recopié dans native/lutdwm.
+colordwm-fix/
+meilleur-des-2-mondes/novideo_srgb-base/
+
+# Données de mesure / gros fichiers / fichiers de l'utilisateur (restent sur le disque, non versionnés)
+inputs/
+profiles/
+*.zip
+*.tgz
+pm_*.csv
+*.npy
+meilleur-des-2-mondes/*.cube
+optionA/*.cube
+
+# Tiers propriétaires / rétro-ingénierie LG (historique des impasses, non publié)
+lg-opensource/
+lgtool/
+
+# Fichiers d'exécution
+lutswitch.log
+sauvegarde/
+
+__pycache__/
+*.pyc
+release/
+
+# Outils tiers livrés dans le paquet (rassemblés par installer\fetch-tools.ps1)
+tools/
