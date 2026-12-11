@@ -7,8 +7,8 @@ namespace LutSwitch.Core;
 /// <summary>Configuration (lutswitch.json à côté de l'exe).</summary>
 public sealed class Settings
 {
-    /// <summary>Sous-chaîne du nom ou du chemin de l'écran à piloter.</summary>
-    public string Display { get; set; } = "ULTRAGEAR";
+    /// <summary>Sous-chaîne du nom ou du chemin de l'écran à piloter. Vide = choisi au premier lancement (écran principal NVIDIA).</summary>
+    public string Display { get; set; } = "";
     public string InputsDir { get; set; } = "inputs";
     public string OutputDir { get; set; } = "profiles";
     /// <summary>Profil DisplayCAL (XYZLUT) de l'écran en SDR : sert de modèle de mesure.</summary>
@@ -23,7 +23,7 @@ public sealed class Settings
     /// Mode d'application LutSwitch 2 : "latency", "hybrid", "dwm", "rules", "none".
     /// null = comportement LutSwitch 1 (NVAPI en SDR, DwmLutGUI en HDR), inchangé tant qu'aucun mode n'est choisi.
     /// </summary>
-    public string? Mode { get; set; }
+    public string? Mode { get; set; } = "none";
     public DwmEngineSettings DwmEngine { get; set; } = new();
     /// <summary>Tramage NVIDIA de l'écran piloté, maintenu tant qu'une base GPU est appliquée. Null = ne pas y toucher.</summary>
     public DitherSettings? Dither { get; set; }
@@ -114,12 +114,12 @@ public sealed class Settings
 /// <summary>HDR : pas de NVAPI (le pilote la refuse en HDR) → LUT DwmLut v8 sur le bureau, coupée pendant les jeux.</summary>
 public sealed class HdrSettings
 {
-    public string DwmLutPath { get; set; } = @"D:\HDR-LUT\dwm_lut_is_back\v1.2.4\DwmLutGUI.exe";
+    public string DwmLutPath { get; set; } = "";
     public string StartArguments { get; set; } = "-apply -minimize";
     public string StopArguments { get; set; } = "-disable -exit";
     public int TimeoutSeconds { get; set; } = 15;
     /// <summary>LutSwitch pilote DwmLutGUI : lancé en HDR bureau, coupé en SDR et pendant les jeux.</summary>
-    public bool ManageDwmLut { get; set; } = true;
+    public bool ManageDwmLut { get; set; }
     /// <summary>
     /// Modes LutSwitch 2 : en HDR, appliquer la LUT HDR de l'écran sur le bureau (moteur DWM de LutSwitch, composition native :
     /// les jeux plein écran en flip natif n'y passent pas). Non = HDR sans correction, aucun moteur DWM pour l'écran piloté.
@@ -160,7 +160,7 @@ public sealed class ScreenLut
     /// Absent = ancien comportement (suit le mode de l'écran piloté).
     /// Sans <see cref="SdrLut"/>/<see cref="HdrLut"/>, les LUT viennent du config.xml de DwmLutGUI pour cet écran.
     /// </summary>
-    public string? Mode { get; set; }
+    public string? Mode { get; set; } = "none";
     public string? SdrLut { get; set; }
     public string? HdrLut { get; set; }
     /// <summary>Base GPU (.nvbase) de l'écran pour « gpu » et « hybrid » (écrans NVIDIA seulement).</summary>

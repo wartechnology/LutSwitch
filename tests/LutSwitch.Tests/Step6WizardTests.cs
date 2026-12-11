@@ -433,3 +433,16 @@ public class AnchorBaseTests
         Assert.True(a.Matrix.Max() <= 1.0 + 1e-9);
     }
 }
+
+public class FirstRunTests
+{
+    [Fact]
+    public void Config_neuve_ne_suppose_ni_ecran_ni_DwmLutGUI_ni_mode_LutSwitch1()
+    {
+        var s = new LutSwitch.Core.Settings();
+        Assert.Equal("", s.Display);
+        Assert.Equal("none", s.Mode);
+        Assert.False(s.Hdr.ManageDwmLut);
+        Assert.Equal("", s.Hdr.DwmLutPath);
+    }
+}

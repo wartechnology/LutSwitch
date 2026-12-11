@@ -219,7 +219,9 @@ public sealed class MainViewModel : Observable
         {
             Mode = m, Name = Loc.ModeName(m), Hint = Loc.ModeHint(m), Select = new Command(_ => SelectModeAsync(m)),
         }));
-        Modes.Add(new ModeItem { Mode = null, Name = Loc.T("mode.v1"), Hint = Loc.T("mode.v1.hint"), Select = new Command(_ => SelectModeAsync(null)) });
+        var hdr = Host.Settings.Hdr;
+        if (Host.Settings.Mode == null || hdr.ManageDwmLut && File.Exists(hdr.DwmLutPath))
+            Modes.Add(new ModeItem { Mode = null, Name = Loc.T("mode.v1"), Hint = Loc.T("mode.v1.hint"), Select = new Command(_ => SelectModeAsync(null)) });
         RestoreCommand = new Command(() => Host.RestoreAll());
         HdrToggleCommand = new Command(async _ =>
         {
@@ -298,7 +300,8 @@ public sealed class MainViewModel : Observable
             : BaseBad ? Loc.F("home.base.bad", s.Base.Detail) : Loc.T("home.base.off");
         DwmLine = string.IsNullOrEmpty(s.Dwm) ? Loc.T("home.dwm.off") : Loc.F("home.dwm.on", s.Dwm);
         HdrLine = s.Hdr ? Loc.T("home.hdr.on") : Loc.T("home.hdr.off");
-        Headline = BaseBad ? Loc.T("home.headline.bad") : Loc.T("home.headline.ok");
+        bool any = s.Base is { Active: true } || !string.IsNullOrEmpty(s.Dwm);
+        Headline = BaseBad ? Loc.T("home.headline.bad") : any ? Loc.T("home.headline.ok") : Loc.T("home.headline.none");
         HdrToggleLabel = s.Hdr ? Loc.T("home.hdr.toSdr") : Loc.T("home.hdr.toHdr");
         Busy = s.Busy;
         var lv = Host.Settings.LastVerification;
@@ -755,6 +758,14 @@ public sealed class MainViewModel : Observable
                 case "reapply":
                     Host.Reapply();
                     await Task.Delay(4000);
+                    await RefreshHealthAsync();
+                    RefreshStatus();
+                    break;
+                case "autodisplay":
+                    Host.Settings.Display = "";
+                    Host.SaveSettings();
+                    Host.Reapply();
+                    await Task.Delay(3000);
                     await RefreshHealthAsync();
                     RefreshStatus();
                     break;

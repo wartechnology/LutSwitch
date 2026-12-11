@@ -46,7 +46,7 @@ public static class Health
     public static List<HealthItem> Evaluate(HealthInput i)
     {
         var r = new List<HealthItem>();
-        if (!i.DisplayFound) { r.Add(new(HealthLevel.Bad, Loc.F("health.nodisplay", i.Display))); return r; }
+        if (!i.DisplayFound) { r.Add(new(HealthLevel.Bad, Loc.F("health.nodisplay", i.Display), "autodisplay")); return r; }
         if (i.Busy) { r.Add(new(HealthLevel.Ok, Loc.T("health.busy"))); return r; }
 
         bool updated = i.LastDriver != null && i.Driver != null && i.LastDriver != i.Driver;

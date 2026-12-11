@@ -56,7 +56,7 @@ sealed partial class TrayApp : ApplicationContext
         RegisterHotkeys();
 
         if (!NvApi.IsAvailable) Notify("NVAPI indisponible (pilote NVIDIA ?) : les profils SDR ne peuvent pas être appliqués.", ToolTipIcon.Error);
-        if (_cfg.Hdr.ManageDwmLut && !_dwm.Exists)
+        if (_cfg.Hdr.ManageDwmLut && !string.IsNullOrWhiteSpace(_cfg.Hdr.DwmLutPath) && !_dwm.Exists)
             Notify($"DwmLutGUI introuvable :\n{_cfg.Hdr.DwmLutPath}\nCorrige « hdr.dwmLutPath » dans lutswitch.json.", ToolTipIcon.Warning);
 
         try
@@ -86,7 +86,21 @@ sealed partial class TrayApp : ApplicationContext
 
     DisplayInfo? Display()
     {
-        try { return Displays.Find(_cfg.Display); }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_cfg.Display)) return Displays.Find(_cfg.Display);
+            // premier lancement : écran principal s'il est sur la carte NVIDIA, sinon le premier écran NVIDIA, sinon le principal
+            var all = Displays.GetActive();
+            var prim = Screen.PrimaryScreen?.DeviceName;
+            bool Nv(DisplayInfo x) { try { return NvPipeline.IsNvidia(x); } catch { return false; } }
+            bool Prim(DisplayInfo x) => x.GdiName.Equals(prim, StringComparison.OrdinalIgnoreCase);
+            var pick = all.FirstOrDefault(x => Prim(x) && Nv(x)) ?? all.FirstOrDefault(Nv) ?? all.FirstOrDefault(Prim) ?? all.FirstOrDefault();
+            if (pick == null) return null;
+            _cfg.Display = string.IsNullOrWhiteSpace(pick.FriendlyName) ? pick.DevicePath : pick.FriendlyName;
+            Log.Info($"Écran piloté choisi automatiquement : {_cfg.Display} ({pick.GdiName})");
+            SaveConfig();
+            return pick;
+        }
         catch (Exception ex) { Log.Error($"Lecture des écrans : {ex.Message}"); return null; }
     }
 
