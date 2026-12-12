@@ -320,6 +320,7 @@ public sealed class CalibrationWizard
         if (o.BaseFile != null) p.NvBase = o.BaseFile;
         if (o.Lut != null) p.Lut3D = o.Lut;
         if (o.Residual != null) p.ResidualLut = o.Residual;
+        CalibrationHistory.Activate(s, p);
         if (o.Verify is { } v)
             s.LastVerification = new LastVerification
             {

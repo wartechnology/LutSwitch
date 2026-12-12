@@ -42,7 +42,7 @@ public sealed class Settings
     public string? SeenDriver { get; set; }
     public string? SeenWindows { get; set; }
     /// <summary>Dépôt GitHub « propriétaire/nom » consulté par « Vérifier les mises à jour » (sur demande uniquement). Vide = désactivé.</summary>
-    public string? UpdateRepo { get; set; }
+    public string? UpdateRepo { get; set; } = "wartechnology/LutSwitch";
     public CalibrationSettings Calibration { get; set; } = new();
     /// <summary>Dernière vérification mesurée (affichée sur l'accueil).</summary>
     public LastVerification? LastVerification { get; set; }

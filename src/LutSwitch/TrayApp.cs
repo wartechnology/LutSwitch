@@ -106,7 +106,10 @@ sealed partial class TrayApp : ApplicationContext
 
     ProfileDef? Def(string? id) => id == null ? null : _cfg.Profiles.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
     string CalPath(ProfileDef d) => Path.Combine(_cfg.OutputPath, d.FileName);
-    bool Generated(ProfileDef d) => d.IsHdr || File.Exists(CalPath(d));
+    /// <summary>Profil utilisable : calibration LutSwitch 1 générée, ou base GPU / LUT 3D (assistant, import) présentes.</summary>
+    bool Generated(ProfileDef d) => d.IsHdr || File.Exists(CalPath(d))
+        || V2Mode != null && (Has(d.NvBase) || Has(d.Lut3D));
+    bool Has(string? f) => !string.IsNullOrWhiteSpace(f) && File.Exists(_cfg.InputPath(f));
 
     // ───────────────────────── réconciliation ─────────────────────────
 

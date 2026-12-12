@@ -99,6 +99,21 @@ public static class CalibrationHistory
         return e != null && Same(Abs(s, e.NvBase), r.NvBase) && Same(Abs(s, e.SdrLut), r.Lut3D);
     }
 
+    /// <summary>
+    /// Une calibration de l'écran piloté vient d'être mise en service : si aucun profil n'était choisi (installation neuve),
+    /// ce profil devient actif, et le mode « Aucune correction » passe à Hybride (LUT présente) ou Latence minimale (base seule).
+    /// Un profil ou un mode déjà choisis ne sont jamais changés.
+    /// </summary>
+    public static void Activate(Settings s, ProfileDef p)
+    {
+        if (p.IsHdr) return;
+        var cur = s.Profiles.FirstOrDefault(x => x.Id == s.ActiveProfile);
+        if (cur == null) { s.ActiveProfile = p.Id; s.LastSdrProfile = p.Id; }
+        else if (cur.Id != p.Id) return;
+        if (string.Equals(s.Mode, "none", StringComparison.OrdinalIgnoreCase) && (p.NvBase != null || p.Lut3D != null))
+            s.Mode = p.Lut3D != null && p.NvBase != null ? "hybrid" : p.NvBase != null ? "latency" : "dwm";
+    }
+
     /// <summary>Met cette calibration en service ; celle d'avant est gardée dans la liste.</summary>
     public static void Use(Settings s, CalibrationRecord r)
     {
@@ -109,6 +124,7 @@ public static class CalibrationHistory
             p.NvBase = r.NvBase;
             p.Lut3D = r.Lut3D;
             p.ResidualLut = r.ResidualLut;          // null = recalculé depuis la base et la LUT
+            Activate(s, p);
             return;
         }
         var e = s.DwmEngine.Screens.FirstOrDefault(x => x.Display.Equals(r.Screen, StringComparison.OrdinalIgnoreCase));

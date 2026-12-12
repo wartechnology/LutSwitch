@@ -442,12 +442,14 @@ sealed partial class TrayApp : IAppHost
                 def.Lut3D = Path.GetFileName(dest);
                 def.ResidualLut = null;                       // recalculé automatiquement pour la base du profil
                 msg = $"LUT 3D {Path.GetFileName(dest)} → profil {def.Name}";
+                CalibrationHistory.Activate(_cfg, def);
                 break;
             case ".nvbase":
                 NvBase.Load(dest);
                 def.NvBase = Path.GetFileName(dest);
                 def.ResidualLut = null;
                 msg = $"base GPU {Path.GetFileName(dest)} → profil {def.Name}";
+                CalibrationHistory.Activate(_cfg, def);
                 break;
             case ".chc":
             {

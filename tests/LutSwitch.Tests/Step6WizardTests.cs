@@ -446,3 +446,29 @@ public class FirstRunTests
         Assert.Equal("", s.Hdr.DwmLutPath);
     }
 }
+
+public class ActivateTests
+{
+    [Fact]
+    public void Installation_neuve_la_calibration_devient_active_et_le_mode_s_allume()
+    {
+        var s = new LutSwitch.Core.Settings();
+        var p = s.Profiles.First(x => !x.IsHdr);
+        p.NvBase = "base.nvbase"; p.Lut3D = "lut.cube";
+        LutSwitch.Core.CalibrationHistory.Activate(s, p);
+        Assert.Equal(p.Id, s.ActiveProfile);
+        Assert.Equal("hybrid", s.Mode);
+    }
+
+    [Fact]
+    public void Profil_et_mode_deja_choisis_ne_changent_pas()
+    {
+        var s = new LutSwitch.Core.Settings { Mode = "latency" };
+        var sdr = s.Profiles.Where(x => !x.IsHdr).ToList();
+        s.ActiveProfile = sdr[1].Id;
+        sdr[0].NvBase = "b.nvbase";
+        LutSwitch.Core.CalibrationHistory.Activate(s, sdr[0]);
+        Assert.Equal(sdr[1].Id, s.ActiveProfile);
+        Assert.Equal("latency", s.Mode);
+    }
+}

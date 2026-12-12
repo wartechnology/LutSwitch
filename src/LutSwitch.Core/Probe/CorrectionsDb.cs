@@ -91,8 +91,11 @@ public static class CorrectionsDb
         return (await Q(null), false);
     }
 
-    /// <summary>Dossier standard des corrections ArgyllCMS (%APPDATA%\ArgyllCMS).</summary>
-    public static string ArgyllDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ArgyllCMS");
+    /// <summary>
+    /// Dossier utilisateur standard des corrections ArgyllCMS (%APPDATA%\color, celui d'oeminst) : c'est là que HCFR
+    /// et les autres logiciels basés sur Argyll cherchent les .ccss / .ccmx installés.
+    /// </summary>
+    public static string ArgyllDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "color");
 
     /// <summary>Écrit la correction (nom lisible, jamais d'écrasement : suffixe si le nom existe avec un autre contenu). Renvoie le chemin.</summary>
     public static string Import(CorrectionEntry e, string? dir = null)
