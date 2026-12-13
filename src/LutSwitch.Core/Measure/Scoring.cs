@@ -2,7 +2,8 @@ using LutSwitch.Core.Color;
 
 namespace LutSwitch.Core.Measure;
 
-public enum TransferKind { Power, Bt1886 }
+/// <summary>Power = puissance γ pure ; Bt1886 = γ 2.4 avec le noir de l'écran ; Srgb = courbe sRGB (IEC 61966-2-1, segment linéaire).</summary>
+public enum TransferKind { Power, Bt1886, Srgb }
 
 /// <summary>
 /// Cible colorimétrique : primaires + blanc D65, courbe (puissance γ ou BT.1886), blanc absolu = blanc mesuré.
@@ -17,6 +18,9 @@ public sealed record ColorTarget(Primaries Primaries, double Gamma = 2.4, Transf
     public static ColorTarget Rec709G26 { get; } = new(Primaries.Rec709, 2.6, TransferKind.Power, "Rec709 γ2.6");
     public static ColorTarget P3G24 { get; } = new(Primaries.P3D65, 2.4, TransferKind.Power, "P3 γ2.4");
     public static ColorTarget P3G26 { get; } = new(Primaries.P3D65, 2.6, TransferKind.Power, "P3 γ2.6");
+    public static ColorTarget Srgb { get; } = new(Primaries.Srgb, 2.2, TransferKind.Srgb, "sRGB");
+    public static ColorTarget DisplayP3 { get; } = new(Primaries.P3D65, 2.2, TransferKind.Srgb, "Display P3");
+    public static ColorTarget AdobeRgb { get; } = new(Primaries.AdobeRgb, 2.2, TransferKind.Power, "Adobe RGB γ2.2");
 
     /// <summary>
     /// Matrice RGB linéaire → XYZ. Rec709 : matrice sRGB de Lindbloom (blanc 0,95047 / 1 / 1,08883), exactement celle de
@@ -30,6 +34,7 @@ public sealed record ColorTarget(Primaries Primaries, double Gamma = 2.4, Transf
     public double Eotf(double v, double blackRel = 0)
     {
         v = Math.Clamp(v, 0, 1);
+        if (Transfer == TransferKind.Srgb) return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
         if (Transfer == TransferKind.Power || blackRel <= 0) return Math.Pow(v, Gamma);
         double lw = Math.Pow(1, 1 / Gamma), lb = Math.Pow(blackRel, 1 / Gamma);
         double a = Math.Pow(lw - lb, Gamma), b = lb / (lw - lb);
@@ -44,6 +49,9 @@ public sealed record ColorTarget(Primaries Primaries, double Gamma = 2.4, Transf
         "rec709g26" or "rec709-2.6" => Rec709G26,
         "p3" or "p3g24" or "p3-2.4" => P3G24,
         "p3g26" or "p3-2.6" => P3G26,
+        "srgb" => Srgb,
+        "displayp3" => DisplayP3,
+        "adobergb" or "adobe" => AdobeRgb,
         _ => throw new ArgumentException($"cible inconnue : {s} (rec709, rec709g26, p3, p3g26)"),
     };
 }

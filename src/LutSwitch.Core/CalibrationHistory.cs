@@ -104,11 +104,12 @@ public static class CalibrationHistory
     /// ce profil devient actif, et le mode « Aucune correction » passe à Hybride (LUT présente) ou Latence minimale (base seule).
     /// Un profil ou un mode déjà choisis ne sont jamais changés.
     /// </summary>
-    public static void Activate(Settings s, ProfileDef p)
+    /// <param name="select">Vrai quand l'utilisateur a demandé cette calibration (Appliquer, Utiliser) : son profil devient actif.</param>
+    public static void Activate(Settings s, ProfileDef p, bool select = false)
     {
         if (p.IsHdr) return;
         var cur = s.Profiles.FirstOrDefault(x => x.Id == s.ActiveProfile);
-        if (cur == null) { s.ActiveProfile = p.Id; s.LastSdrProfile = p.Id; }
+        if (cur == null || select && !cur.IsHdr) { s.ActiveProfile = p.Id; s.LastSdrProfile = p.Id; }
         else if (cur.Id != p.Id) return;
         if (string.Equals(s.Mode, "none", StringComparison.OrdinalIgnoreCase) && (p.NvBase != null || p.Lut3D != null))
             s.Mode = p.Lut3D != null && p.NvBase != null ? "hybrid" : p.NvBase != null ? "latency" : "dwm";
@@ -124,7 +125,7 @@ public static class CalibrationHistory
             p.NvBase = r.NvBase;
             p.Lut3D = r.Lut3D;
             p.ResidualLut = r.ResidualLut;          // null = recalculé depuis la base et la LUT
-            Activate(s, p);
+            Activate(s, p, select: true);
             return;
         }
         var e = s.DwmEngine.Screens.FirstOrDefault(x => x.Display.Equals(r.Screen, StringComparison.OrdinalIgnoreCase));

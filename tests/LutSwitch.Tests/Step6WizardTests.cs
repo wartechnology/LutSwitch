@@ -472,3 +472,131 @@ public class ActivateTests
         Assert.Equal("latency", s.Mode);
     }
 }
+
+public class TargetChoiceTests
+{
+    [Fact]
+    public void Cibles_sRGB_DisplayP3_AdobeRGB()
+    {
+        var s = new LutSwitch.Core.Settings();
+        var srgb = s.Profiles.Single(p => p.Id == "sdr-srgb").Target();
+        Assert.Equal(LutSwitch.Core.Measure.TransferKind.Srgb, srgb.Transfer);
+        Assert.Equal(0.04045 / 12.92, srgb.Eotf(0.04045), 9);
+        Assert.Equal(0.21404, srgb.Eotf(0.5), 4);
+        var o = LutSwitch.Core.Fit.Lut3DOptions.For(srgb);
+        Assert.Equal("sRGB.icm", o.SourceProfile);
+        Assert.DoesNotContain("-I", LutSwitch.Core.Fit.Lut3DBuilder.CollinkArgs("a", "b", "c", o));
+        var adobe = s.Profiles.Single(p => p.Id == "sdr-adobe").Target();
+        Assert.Equal("ClayRGB1998.icm", LutSwitch.Core.Fit.Lut3DOptions.For(adobe).SourceProfile);
+        Assert.Contains("b:0.0:2.2", LutSwitch.Core.Fit.Lut3DBuilder.CollinkArgs("a", "b", "c", LutSwitch.Core.Fit.Lut3DOptions.For(adobe)));
+        Assert.Equal("DisplayP3.icm", LutSwitch.Core.Fit.Lut3DOptions.For(s.Profiles.Single(p => p.Id == "sdr-dp3").Target()).SourceProfile);
+        Assert.Equal("Rec709 γ2.4", s.Profiles.Single(p => p.Id == "sdr709-24").Target().Name);
+    }
+
+    [Fact]
+    public void Ancienne_config_recoit_les_nouvelles_cibles_avant_le_HDR()
+    {
+        var old = LutSwitch.Core.ProfileDef.Defaults().Where(p => p.Id is "sdr709-24" or "hdr-desktop").ToList();
+        LutSwitch.Core.ProfileDef.AddMissingDefaults(old);
+        Assert.Equal("hdr-desktop", old[^1].Id);
+        Assert.Contains(old, p => p.Id == "sdr-srgb");
+        Assert.Contains(old, p => p.Id == "sdrP3-26");
+    }
+
+    [Fact]
+    public void Appliquer_une_autre_cible_la_met_en_service()
+    {
+        var s = new LutSwitch.Core.Settings { Mode = "hybrid", ActiveProfile = "sdr709-24" };
+        var p3 = s.Profiles.Single(p => p.Id == "sdrP3-24");
+        p3.NvBase = "b.nvbase"; p3.Lut3D = "l.cube";
+        LutSwitch.Core.CalibrationHistory.Activate(s, p3, select: true);
+        Assert.Equal("sdrP3-24", s.ActiveProfile);
+        Assert.Equal("hybrid", s.Mode);
+    }
+}
+
+public class BaseRefinerTests
+{
+    sealed class PowerDisplay : LutSwitch.Core.Icc.IDisplayModel
+    {
+        public LutSwitch.Core.Color.Vec3 ToXyz(LutSwitch.Core.Color.Vec3 c)
+        {
+            double r = Math.Pow(Math.Max(c.X, 0), 2.4), g = Math.Pow(Math.Max(c.Y, 0), 2.4), b = Math.Pow(Math.Max(c.Z, 0), 2.4);
+            return new(0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b);
+        }
+    }
+
+    static LutSwitch.Core.Nvidia.NvBase Ideal()
+    {
+        int n = LutSwitch.Core.Nvidia.NvBase.N;
+        double[] D() => Enumerable.Range(0, n).Select(i => Math.Pow(i / (n - 1.0), 2.4)).ToArray();
+        double[] R() => Enumerable.Range(0, n).Select(i => Math.Pow(i / (n - 1.0), 1 / 2.4)).ToArray();
+        return new LutSwitch.Core.Nvidia.NvBase(new[] { D(), D(), D() }, new double[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }, new[] { R(), R(), R() });
+    }
+
+    /// <summary>Carte qui n'applique pas la regamma comme la simulation : table lue plus bas que prévu (ombres assombries, −20 % de signal à 10 %).</summary>
+    static LutSwitch.Core.Color.Vec3 Card(LutSwitch.Core.Nvidia.NvBase b, LutSwitch.Core.Color.Vec3 s)
+    {
+        int c = (int)Math.Round(s.X * 255);
+        var lin = b.Linear8(c, c, c);
+        var tab = b.CardRegamma ?? b.Regamma;
+        double Read(double[] t, double x) => LutSwitch.Core.Nvidia.NvBase.Interp(t, Math.Pow(x, 1.1));
+        return new(Read(tab[0], lin.X), Read(tab[1], lin.Y), Read(tab[2], lin.Z));
+    }
+
+    [Fact]
+    public async Task Une_carte_qui_assombrit_les_ombres_est_corrigee_sans_toucher_la_simulation()
+    {
+        var model = new PowerDisplay();
+        var start = Ideal();
+        LutSwitch.Core.Nvidia.NvBase? applied = null;
+        var r = new LutSwitch.Core.Fit.BaseRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24);
+        var res = await r.RunAsync(start, (b, ct) => { applied = b; return Task.CompletedTask; },
+            (sig, ct) => Task.FromResult(sig.Select(s => model.ToXyz(Card(applied!, s)) * 250).ToArray()));
+        Assert.True(res.History[0].GrayMean > 1.0, $"départ {res.History[0].GrayMean}");
+        Assert.True(res.GrayMean < 0.4, $"fin {res.GrayMean} ({res.StopReason})");
+        Assert.NotNull(res.Base.CardRegamma);
+        Assert.Equal(start.Regamma[1], res.Base.Regamma[1]);                  // simulation / résidu inchangés
+        Assert.Empty(res.Base.Validate());
+        // 10 % : la carte rend maintenant le signal voulu à ±3 %
+        var s10 = Card(res.Base, LutSwitch.Core.Color.Vec3.All(26 / 255.0)).Y; var want = res.Base.Simulate8(26, 26, 26).Y;
+        Assert.True(Math.Abs(s10 / want - 1) < 0.04, $"10 % : carte {s10:0.0000} / voulu {want:0.0000} ; " + res.Markdown());
+    }
+
+    [Fact]
+    public async Task Une_carte_qui_tronque_l_index_ne_fait_jamais_pire_que_la_base_de_depart()
+    {
+        var model = new PowerDisplay();
+        LutSwitch.Core.Nvidia.NvBase? applied = null;
+        LutSwitch.Core.Color.Vec3 Trunc(LutSwitch.Core.Color.Vec3 s)
+        {
+            int c = (int)Math.Round(s.X * 255); var lin = applied!.Linear8(c, c, c); var tab = applied.CardRegamma ?? applied.Regamma;
+            double R(double[] t, double x) => t[(int)Math.Floor(x * 1023)];
+            return new(R(tab[0], lin.X), R(tab[1], lin.Y), R(tab[2], lin.Z));
+        }
+        var res = await new LutSwitch.Core.Fit.BaseRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24).RunAsync(Ideal(),
+            (b, ct) => { applied = b; return Task.CompletedTask; }, (sig, ct) => Task.FromResult(sig.Select(s => model.ToXyz(Trunc(s)) * 250).ToArray()));
+        Assert.True(res.GrayMean <= res.History[0].GrayMean, res.Markdown());
+        Assert.True(res.GrayMean < 0.5, res.Markdown());
+    }
+    [Fact]
+    public void La_regamma_carte_survit_au_fichier_et_change_l_empreinte()
+    {
+        var b = Ideal();
+        var card = b.Regamma.Select(c => c.Select(v => v * 0.99).ToArray()).ToArray();
+        var c2 = b.WithCardRegamma(card, "test");
+        var path = Path.Combine(Path.GetTempPath(), $"lutswitch-card-{Guid.NewGuid():N}.nvbase");
+        try
+        {
+            c2.Save(path);
+            var back = LutSwitch.Core.Nvidia.NvBase.Load(path);
+            Assert.NotNull(back.CardRegamma);
+            Assert.Equal(card[2][500], back.CardRegamma![2][500], 7);
+            b.Save(path);
+            var plain = LutSwitch.Core.Nvidia.NvBase.Load(path);
+            Assert.Null(plain.CardRegamma);
+            Assert.NotEqual(plain.Hash(), back.Hash());
+        }
+        finally { File.Delete(path); }
+    }
+}

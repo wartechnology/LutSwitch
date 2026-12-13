@@ -1,3 +1,4 @@
+using LutSwitch.Core.Measure;
 using LutSwitch.Core.Modes;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -99,6 +100,7 @@ public sealed class Settings
         else
             s = new Settings();
         s.BaseDir = baseDir;
+        ProfileDef.AddMissingDefaults(s.Profiles);
         if (!File.Exists(path)) s.Save();
         return s;
     }
@@ -200,6 +202,8 @@ public sealed class CalibrationSettings
     public int ProfilingPatches { get; set; } = 1000;
     /// <summary>Calibration complète : gris et blanc de la LUT affinés à la sonde, puis repris dans la base GPU.</summary>
     public bool RefineGrays { get; set; } = true;
+    /// <summary>Après l'affinage des gris : la base GPU est appliquée et mesurée à travers la carte, sa regamma corrigée si besoin.</summary>
+    public bool RefineBase { get; set; } = true;
     /// <summary>Inutilisé (gardé pour les anciennes configurations) : l'écran de dispread est déduit de l'écran choisi (ArgyllDisplays).</summary>
     public int ArgyllDisplay { get; set; } = 1;
     /// <summary>Port de la sonde (-c).</summary>
@@ -273,6 +277,8 @@ public sealed class ProfileDef
     public string Primaries { get; set; } = "rec709";
     /// <summary>Gamma cible = exposant de la degamma matérielle (vraie puissance).</summary>
     public double Gamma { get; set; } = 2.4;
+    /// <summary>Courbe : "power" (γ pur, défaut) ou "srgb" (courbe sRGB, sRGB et Display P3).</summary>
+    public string? Transfer { get; set; }
     /// <summary>
     /// Pied linéaire de la degamma, en code 8 bits (0 = vraie puissance pure). La regamma NVIDIA a 1024 points
     /// espacés en linéaire : en puissance pure, les codes 1-14 tombent entre ses deux premiers points (noirs écrasés).
@@ -297,6 +303,21 @@ public sealed class ProfileDef
 
     [JsonIgnore] public bool IsHdr => Kind.Equals("hdr", StringComparison.OrdinalIgnoreCase);
     [JsonIgnore] public string FileName => $"LutSwitch {Name}.nvcal.json";
+
+    /// <summary>Cible colorimétrique du profil (assistant, vérification, affinage).</summary>
+    public ColorTarget Target()
+    {
+        var pr = Primaries.ToLowerInvariant() switch
+        {
+            "rec709" or "srgb" => LutSwitch.Core.Color.Primaries.Rec709,
+            "adobergb" => LutSwitch.Core.Color.Primaries.AdobeRgb,
+            _ => LutSwitch.Core.Color.Primaries.P3D65,                 // "p3d65", "native"
+        };
+        bool srgb = string.Equals(Transfer, "srgb", StringComparison.OrdinalIgnoreCase);
+        var label = Primaries.ToLowerInvariant() switch { "rec709" => "Rec709", "srgb" => "sRGB", "adobergb" => "Adobe RGB", _ => srgb ? "Display P3" : "P3" };
+        return new ColorTarget(pr, srgb ? 2.2 : Gamma, srgb ? TransferKind.Srgb : TransferKind.Power,
+            srgb ? label : FormattableString.Invariant($"{label} γ{Gamma:0.0}"));
+    }
     [JsonIgnore] public string Description => $"LutSwitch {Name}";
 
     public static List<ProfileDef> Defaults() => new()
@@ -305,6 +326,19 @@ public sealed class ProfileDef
         new() { Id = "sdr709-26", Name = "SDR Rec709 g2.6", Primaries = "rec709", Gamma = 2.6, ShadowToe = 32, Hotkey = "Ctrl+Alt+2" },
         new() { Id = "sdrP3-24", Name = "SDR P3 g2.4", Primaries = "native", Gamma = 2.4, ShadowToe = 32, Hotkey = "Ctrl+Alt+3" },
         new() { Id = "sdrP3-26", Name = "SDR P3 g2.6", Primaries = "native", Gamma = 2.6, ShadowToe = 32, Hotkey = "Ctrl+Alt+4" },
+        new() { Id = "sdr-srgb", Name = "SDR sRGB", Primaries = "srgb", Transfer = "srgb", Gamma = 2.2, ShadowToe = 0 },
+        new() { Id = "sdr-dp3", Name = "SDR Display P3", Primaries = "p3d65", Transfer = "srgb", Gamma = 2.2, ShadowToe = 0 },
+        new() { Id = "sdr-adobe", Name = "SDR Adobe RGB g2.2", Primaries = "adobergb", Gamma = 2.2, ShadowToe = 32 },
         new() { Id = "hdr-desktop", Name = "HDR bureau", Kind = "hdr", Hotkey = "Ctrl+Alt+5" },
     };
+
+    /// <summary>Ajoute les profils par défaut absents d'une configuration plus ancienne (avant les profils HDR).</summary>
+    public static void AddMissingDefaults(List<ProfileDef> list)
+    {
+        foreach (var d in Defaults().Where(d => !d.IsHdr && list.All(p => !p.Id.Equals(d.Id, StringComparison.OrdinalIgnoreCase))))
+        {
+            int hdr = list.FindIndex(p => p.IsHdr);
+            list.Insert(hdr < 0 ? list.Count : hdr, d);
+        }
+    }
 }

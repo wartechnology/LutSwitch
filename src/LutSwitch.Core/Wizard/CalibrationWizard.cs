@@ -144,6 +144,8 @@ public sealed class WizardOutcome
     public ClosedLoopResult? Loop { get; set; }
     /// <summary>Affinage des gris et du blanc de la LUT à la sonde (calibration complète, option RefineGrays).</summary>
     public GrayRefineResult? GrayRefine { get; set; }
+    /// <summary>Base GPU mesurée et corrigée à travers la carte (option RefineBase).</summary>
+    public BaseRefineResult? BaseRefine { get; set; }
     public VerifyResult? Verify { get; set; }
     public string? Report { get; set; }
 }
@@ -237,6 +239,27 @@ public sealed class CalibrationWizard
                 lutCube = gr.Lut;
                 outcome.Lut = refined;
                 outcome.Base = GrayRefiner.AnchorBase(start, gr.Lut, "gris et blanc repris de la LUT affinée à la sonde");
+                if (_c.RefineBase)
+                {
+                    // la carte applique-t-elle la base comme prévu ? mesure à travers le vrai pipeline (écran NVIDIA seulement)
+                    var probeBase = _nv.Apply(outcome.Base);
+                    if (probeBase.Active)
+                    {
+                        P("base GPU mesurée à travers la carte…", 0.85);
+                        var br = await new BaseRefiner(iccModel, target, s => P(s)).RunAsync(outcome.Base,
+                            (b, c) => { var chk = _nv.Apply(b); if (!chk.Active) throw new InvalidOperationException("base GPU non appliquée : " + chk.Detail); return Task.CompletedTask; },
+                            async (signals, c) =>
+                            {
+                                var plan = signals.Select((s, i) => new Patch($"gris {i}", s, i == signals.Count - 1 ? PatchKind.White : PatchKind.Other)).ToList();
+                                var set = await _session.RunAsync(plan, null, c, "base GPU à travers la carte");
+                                return set.Items.Select(m => m.Xyz).ToArray();
+                            }, ct);
+                        File.WriteAllText(System.IO.Path.Combine(work, "base-carte.md"), br.Markdown());
+                        outcome.BaseRefine = br;
+                        outcome.Base = br.Base;
+                    }
+                    _nv.Apply(null);
+                }
             }
             else if (!_tune.SkipLoop)
             {
@@ -320,7 +343,7 @@ public sealed class CalibrationWizard
         if (o.BaseFile != null) p.NvBase = o.BaseFile;
         if (o.Lut != null) p.Lut3D = o.Lut;
         if (o.Residual != null) p.ResidualLut = o.Residual;
-        CalibrationHistory.Activate(s, p);
+        CalibrationHistory.Activate(s, p, select: true);
         if (o.Verify is { } v)
             s.LastVerification = new LastVerification
             {

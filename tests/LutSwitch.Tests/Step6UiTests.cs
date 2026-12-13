@@ -73,6 +73,7 @@ public class Step6UiTests
     public List<HealthItem> HealthItems { get; set; } = new() { new(HealthLevel.Ok, "Base GPU relue identique"), new(HealthLevel.Warn, "Calibration de 45 jours", "refine") };
     public Task<List<HealthItem>> CheckHealthAsync() => Task.FromResult(HealthItems);
     public Task<CalibrationRecord> RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CalibrationRecord> RefineBaseAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
     public void RestoreAll() => Calls.Add("restore");
         public void SaveSettings() => Calls.Add("save");
         public Task<string> ToggleHdrAsync() { Calls.Add("hdr"); return Task.FromResult("ok"); }
@@ -81,7 +82,7 @@ public class Step6UiTests
         public int Leases;
         sealed class LeaseImpl : IDisposable { readonly FakeHost _h; public LeaseImpl(FakeHost h) { _h = h; _h.Leases++; } public void Dispose() => _h.Leases--; }
         public LutSwitch.Core.Wizard.ProfilingReuse.Found? PreviousMeasure(string? screen) => null;
-    public Task<WizardSetup> CreateWizardAsync(string? screen = null, string? reuseTi3 = null)
+    public Task<WizardSetup> CreateWizardAsync(string? screen = null, string? reuseTi3 = null, string? profileId = null)
         {
             var session = new MeasureSession(Sim, Sim, new PatternSettings { Settle = TimeSpan.Zero, Readings = 2 });
             var tune = new WizardTuning { Phase1 = new BaseOptimizerOptions { GridStep = 8, Iterations = 40 }, Phase2 = new BaseOptimizerOptions { Iterations = 0 } };

@@ -47,6 +47,9 @@ public sealed class GrayRefiner
     public double WhiteXyTolerance { get; init; } = 0.0010;
     /// <summary>Variation max. du signal de blanc par canal et par passe (jamais de grand saut près du maximum).</summary>
     public double WhiteMaxStep { get; init; } = 0.03;
+    /// <summary>Bornes du rapport de correction d'un palier par passe (avant amortissement).</summary>
+    public double RatioMin { get; init; } = 0.7;
+    public double RatioMax { get; init; } = 1.3;
 
     public GrayRefiner(IDisplayModel model, ColorTarget target, Action<string>? log = null)
     {
@@ -87,7 +90,7 @@ public sealed class GrayRefiner
         return res;
     }
 
-    (double Mean, double Max, Vec3[] Ratios, double WhiteDe) Analyse(IReadOnlyList<Vec3> signals, Vec3[] xyz, Vec3 white)
+    internal (double Mean, double Max, Vec3[] Ratios, double WhiteDe) Analyse(IReadOnlyList<Vec3> signals, Vec3[] xyz, Vec3 white)
     {
         double scale = white.Y / Math.Max(_model.ToXyz(signals[^1]).Y, 1e-9);     // cd/m² par unité du modèle, mesuré dans cette passe
         var wRef = _target.WhiteUnit * white.Y;                                     // blanc de référence pour le ΔE : D65 à la luminance mesurée
@@ -103,7 +106,7 @@ public sealed class GrayRefiner
             bool quiet = Math.Abs(m.Y / ideal.Y - 1) < NoiseY && Math.Max(Math.Abs(mx.x - tx.x), Math.Abs(mx.y - tx.y)) < NoiseXy;
             if (quiet) { ratios[i] = Vec3.All(1); continue; }
             if (Ratio(signals[i], m / scale, ideal / scale) is not { } r) { ratios[i] = Vec3.All(1); continue; }
-            ratios[i] = Vec3.All(1) + (r.Map(v => Math.Clamp(v, 0.7, 1.3)) - Vec3.All(1)) * Damping;
+            ratios[i] = Vec3.All(1) + (r.Map(v => Math.Clamp(v, RatioMin, RatioMax)) - Vec3.All(1)) * Damping;
         }
         // Blanc : teinte ramenée sur D65 (luminance gardée, sauf si un canal devait dépasser 1 : on baisse alors le tout).
         var wIdeal = _target.WhiteUnit * white.Y;

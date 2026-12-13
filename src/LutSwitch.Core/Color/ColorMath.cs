@@ -97,6 +97,7 @@ public sealed record Primaries(Xy Red, Xy Green, Xy Blue, Xy White)
     public static Primaries Srgb { get; } = new(new(0.64, 0.33), new(0.30, 0.60), new(0.15, 0.06), D65);
     public static Primaries Rec709 => Srgb;
     public static Primaries P3D65 { get; } = new(new(0.68, 0.32), new(0.265, 0.690), new(0.15, 0.06), D65);
+    public static Primaries AdobeRgb { get; } = new(new(0.64, 0.33), new(0.21, 0.71), new(0.15, 0.06), D65);
     public static Primaries Rec2020 { get; } = new(new(0.708, 0.292), new(0.170, 0.797), new(0.131, 0.046), D65);
 
     /// <summary>Matrice RGB linéaire → XYZ, blanc (1,1,1) → XYZ du blanc avec Y = 1 (méthode Lindbloom, comme MHC2Gen).</summary>

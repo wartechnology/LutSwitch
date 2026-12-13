@@ -339,10 +339,30 @@ public sealed class MainViewModel : Observable
     LutSwitch.Core.Wizard.ProfilingReuse.Found? _prevMeasure;
     public bool HasPreviousMeasure => _prevMeasure != null;
     public string PreviousMeasureLabel => _prevMeasure is { } p ? Loc.F("wiz.reuse", p.When, p.Patches) : "";
+    public bool RefineBase
+    {
+        get => Host.Settings.Calibration.RefineBase;
+        set { if (Host.Settings.Calibration.RefineBase == value) return; Host.Settings.Calibration.RefineBase = value; Host.SaveSettings(); Raise(); }
+    }
     public bool RefineGrays
     {
         get => Host.Settings.Calibration.RefineGrays;
         set { if (Host.Settings.Calibration.RefineGrays == value) return; Host.Settings.Calibration.RefineGrays = value; Host.SaveSettings(); Raise(); }
+    }
+    /// <summary>Cibles proposées par l'assistant : les profils SDR (sRGB, Rec709, Display P3, P3, Adobe RGB…).</summary>
+    public IReadOnlyList<Choice> WizardTargets => Host.Settings.Profiles.Where(p => !p.IsHdr)
+        .Select(p => new Choice(p.Id, p.Name.StartsWith("SDR ") ? p.Name[4..] : p.Name)).ToList();
+    Choice? _wizTarget;
+    public Choice? WizardTarget
+    {
+        get => _wizTarget ??= WizardTargets.FirstOrDefault(c => c.Key == Host.Settings.ActiveProfile) ?? WizardTargets.FirstOrDefault();
+        set
+        {
+            if (value == null) return;
+            _wizTarget = value; Raise();
+            // « Affiner » ne vaut que pour une cible déjà calibrée
+            CanRefine = (WizardScreen?.Key ?? "") == "" && !string.IsNullOrEmpty(Host.Settings.Profiles.FirstOrDefault(p => p.Id == value.Key)?.NvBase);
+        }
     }
     bool _reuse = true;
     public bool ReuseMeasure { get => _reuse; set => Set(ref _reuse, value); }
@@ -575,7 +595,7 @@ public sealed class MainViewModel : Observable
                 RefreshPreviousMeasure();                     // l'écran a pu changer : ne jamais réutiliser les mesures d'un autre écran
                 if (PathFull && ReuseMeasure && reused != null && _prevMeasure?.Ti3 != reused) { WizardMessage = Loc.T("wiz.reuse.changed"); return; }
             }
-            _setup = await Host.CreateWizardAsync(WizardScreenName, PathFull && ReuseMeasure ? _prevMeasure?.Ti3 : null);
+            _setup = await Host.CreateWizardAsync(WizardScreenName, PathFull && ReuseMeasure ? _prevMeasure?.Ti3 : null, WizardTarget?.Key);
             var prog = new Progress<WizardProgress>(p => _ui(() => { WizardMessage = p.Message; WizardFraction = p.Fraction; }));
             Outcome = await _setup.Wizard.RunAsync(PathFull ? WizardPath.Full : WizardPath.Refine, _setup.Target, _setup.OutputDir,
                 _setup.Icc, _setup.CurrentBase, _setup.Lut, prog, _cts.Token);
@@ -802,6 +822,7 @@ public sealed class MainViewModel : Observable
         public bool IsActive { get; init; }
         public bool IsInactive => !IsActive;
         public bool HasLut => Record.Lut3D != null;
+        public bool HasBase => Record.NvBase != null;
     }
 
     public ObservableCollection<CalRow> CalRows { get; } = new();
@@ -809,9 +830,10 @@ public sealed class MainViewModel : Observable
     public Command OpenCalCommand { get; private set; } = null!;
     public Command ForgetCalCommand { get; private set; } = null!;
     public Command RefineCalCommand { get; private set; } = null!;
+    public Command RefineBaseCommand { get; private set; } = null!;
     public Command CancelCalCommand { get; private set; } = null!;
     bool _calBusy;
-    public bool CalBusy { get => _calBusy; set { if (Set(ref _calBusy, value)) { RefineCalCommand.Refresh(); CancelCalCommand.Refresh(); } } }
+    public bool CalBusy { get => _calBusy; set { if (Set(ref _calBusy, value)) { RefineCalCommand.Refresh(); RefineBaseCommand.Refresh(); CancelCalCommand.Refresh(); } } }
     string _calMsg = "";
     public string CalMessage { get => _calMsg; set => Set(ref _calMsg, value); }
 
@@ -824,6 +846,7 @@ public sealed class MainViewModel : Observable
             return Task.CompletedTask;
         });
         RefineCalCommand = new Command(p => p is CalRow r ? RefineGraysAsync(r) : Task.CompletedTask, () => !CalBusy && !WizardBusy);
+        RefineBaseCommand = new Command(p => p is CalRow r ? RefineAsync(r, true) : Task.CompletedTask, () => !CalBusy && !WizardBusy);
         CancelCalCommand = new Command(() => _cts?.Cancel(), () => CalBusy);
         ForgetCalCommand = new Command(p =>
         {
@@ -916,7 +939,9 @@ public sealed class MainViewModel : Observable
     }
 
     /// <summary>Affinage des gris à la sonde (après confirmation de l'écran) : nouvelle calibration ajoutée à la liste.</summary>
-    async Task RefineGraysAsync(CalRow row)
+    Task RefineGraysAsync(CalRow row) => RefineAsync(row, false);
+
+    async Task RefineAsync(CalRow row, bool baseOnly)
     {
         var r = row.Record;
         ScreenInfo? scr;
@@ -930,14 +955,25 @@ public sealed class MainViewModel : Observable
         }
         CalBusy = true;
         _cts = new CancellationTokenSource();
-        CalMessage = Loc.T("cal.refine.start");
+        CalMessage = Loc.T(baseOnly ? "cal.base.start" : "cal.refine.start");
         try
         {
-            var rec = await Host.RefineGraysAsync(r, new Progress<string>(m => _ui(() => CalMessage = m)), _cts.Token);
+            bool wasActive = CalibrationHistory.IsActive(Host.Settings, r);
+            var prog = new Progress<string>(m => _ui(() => CalMessage = m));
+            var rec = baseOnly ? await Host.RefineBaseAsync(r, prog, _cts.Token) : await Host.RefineGraysAsync(r, prog, _cts.Token);
             CalibrationHistory.Add(Host.Settings, rec);
             Host.SaveSettings();
-            RefreshCalibrations();
-            CalMessage = Loc.F("cal.refine.done", rec.Name ?? "");
+            if (wasActive)
+            {
+                // calibration en service affinée : le résultat la remplace (l'ancienne reste dans la liste pour revenir en arrière)
+                UseCalibration(rec);
+                CalMessage = Loc.F("cal.refine.done.used", rec.Name ?? "");
+            }
+            else
+            {
+                RefreshCalibrations();
+                CalMessage = Loc.F("cal.refine.done", rec.Name ?? "");
+            }
         }
         catch (OperationCanceledException) { CalMessage = Loc.T("wiz.cancelled"); }
         catch (Exception ex) { CalMessage = ex.Message; }

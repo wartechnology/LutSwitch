@@ -205,7 +205,7 @@ public sealed class NvApiException : Exception
     static string Describe(int status)
     {
         var t = NvApi.ErrorText(status);
-        if (status == -104) t += " (le pilote refuse la conversion quand le HDR Windows est actif)";
+        if (status == -104) t += " (le pilote refuse la conversion : HDR Windows actif, ou écran pris en plein écran / flip direct par une autre fenêtre)";
         return string.IsNullOrEmpty(t) ? "" : $" ({t})";
     }
 }

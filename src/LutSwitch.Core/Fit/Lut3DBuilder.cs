@@ -15,6 +15,8 @@ public sealed record Lut3DOptions
     public double Gamma { get; init; } = 2.4;
     /// <summary>Courbe BT.1886 (gamma 2.4 + noir de l'écran) au lieu de la puissance pure.</summary>
     public bool Bt1886 { get; init; }
+    /// <summary>Garder la courbe du profil source (sRGB.icm, DisplayP3.icm : courbe sRGB) au lieu d'imposer γ (-I absent).</summary>
+    public bool SourceCurve { get; init; }
     public int Size { get; init; } = 65;
     /// <summary>Intention collink : « aw » (colorimétrie absolue, blanc ramené à D65) par défaut.</summary>
     public string Intent { get; init; } = "aw";
@@ -22,8 +24,11 @@ public sealed record Lut3DOptions
 
     public static Lut3DOptions For(ColorTarget t) => new()
     {
-        SourceProfile = t.Primaries == Primaries.P3D65 ? "DisplayP3.icm" : "Rec709.icm",
+        SourceProfile = t.Primaries == Primaries.P3D65 ? "DisplayP3.icm"
+            : t.Primaries == Primaries.AdobeRgb ? "ClayRGB1998.icm"          // Adobe RGB (1998) sous un autre nom dans Argyll
+            : t.Transfer == TransferKind.Srgb ? "sRGB.icm" : "Rec709.icm",
         Gamma = t.Gamma,
+        SourceCurve = t.Transfer == TransferKind.Srgb,
     };
 }
 
@@ -48,12 +53,10 @@ public sealed class Lut3DBuilder
     public static List<string> CollinkArgs(string srcProfile, string dstProfile, string linkName, Lut3DOptions o)
     {
         var g = o.Gamma.ToString("0.0##", CultureInfo.InvariantCulture);
-        return new()
-        {
-            "-v", $"-q{o.Quality}", "-G", "-i", o.Intent, "-3c", $"-r{o.Size}",
-            "-I", o.Bt1886 ? $"b:{g}" : $"b:0.0:{g}",
-            srcProfile, dstProfile, linkName,
-        };
+        var a = new List<string> { "-v", $"-q{o.Quality}", "-G", "-i", o.Intent, "-3c", $"-r{o.Size}" };
+        if (!o.SourceCurve) a.AddRange(new[] { "-I", o.Bt1886 ? $"b:{g}" : $"b:0.0:{g}" });
+        a.AddRange(new[] { srcProfile, dstProfile, linkName });
+        return a;
     }
 
     /// <summary>Chemin d'un profil de référence d'Argyll (dossier ref à côté de bin).</summary>

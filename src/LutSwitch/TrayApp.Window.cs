@@ -99,11 +99,7 @@ sealed partial class TrayApp : IAppHost
         BackgroundLevel = Core.Patterns.Apl.ParseBackground(_cfg.Calibration.Background).Level,
     };
 
-    static ColorTarget TargetOf(ProfileDef d)
-    {
-        var rec = d.Primaries.Equals("rec709", StringComparison.OrdinalIgnoreCase);
-        return new ColorTarget(rec ? Primaries.Rec709 : Primaries.P3D65, d.Gamma, TransferKind.Power, $"{(rec ? "Rec709" : "P3")} γ{d.Gamma:0.0}");
-    }
+    static ColorTarget TargetOf(ProfileDef d) => d.Target();
 
     ProfileDef ActiveSdrProfile()
     {
@@ -176,11 +172,12 @@ sealed partial class TrayApp : IAppHost
         catch { return null; }
     }
 
-    async Task<WizardSetup> IAppHost.CreateWizardAsync(string? screen, string? reuseTi3)
+    async Task<WizardSetup> IAppHost.CreateWizardAsync(string? screen, string? reuseTi3, string? profileId)
     {
         var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
-        if (screen != null) return await CreateScreenWizardAsync(bin, screen, reuseTi3);
-        var def = ActiveSdrProfile();
+        var chosen = Def(profileId) is { IsHdr: false } c ? c : null;
+        if (screen != null) return await CreateScreenWizardAsync(bin, screen, reuseTi3, chosen);
+        var def = chosen ?? ActiveSdrProfile();
         var assets = ProfileResolver.Resolve(_cfg, def, autoResidual: false);
         NvBase? current = assets.NvBase != null ? NvBase.Load(assets.NvBase) : null;
         var (d, win, measureLease) = await AcquireMeasurementAsync(neutralize: true);
@@ -204,12 +201,12 @@ sealed partial class TrayApp : IAppHost
     }
 
     /// <summary>Assistant sur un autre écran : profil Argyll → LUT → (écran NVIDIA) base optimisée, mesurée sur cet écran.</summary>
-    async Task<WizardSetup> CreateScreenWizardAsync(string bin, string screen, string? reuseTi3)
+    async Task<WizardSetup> CreateScreenWizardAsync(string bin, string screen, string? reuseTi3, ProfileDef? chosen = null)
     {
         var target = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(screen, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"écran « {screen} » introuvable");
         bool nv; try { nv = NvPipeline.IsNvidia(target); } catch { nv = false; }
-        var def = ActiveSdrProfile();
+        var def = chosen ?? ActiveSdrProfile();
         var (d, win, measureLease) = await AcquireMeasurementAsync(neutralize: true, target);
         IDisposable lease = measureLease;
         try
@@ -308,6 +305,7 @@ sealed partial class TrayApp : IAppHost
         var (d, win, lease) = await AcquireMeasurementAsync(neutralize: true, other);
         var probe = ProbeOpts().CreateProbe(bin);
         GrayRefineResult res;
+        string stamp, lutOut; string? baseOut = null, baseReport = null;
         using (lease)
         using (probe as IDisposable)
         {
@@ -322,18 +320,25 @@ sealed partial class TrayApp : IAppHost
                 var set = await session.RunAsync(plan, prog, c, "affinage des gris");
                 return set.Items.Select(m => m.Xyz).ToArray();
             }, ct);
-        }
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmm");
-        var lutOut = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(lutPath)}_gris-sonde-{stamp}.cube");
-        res.Lut.Save(lutOut, "LutSwitch gris affinés à la sonde");
-        string? baseOut = null;
-        if (r.NvBase != null && File.Exists(r.NvBase))
-        {
-            baseOut = Path.Combine(Path.GetDirectoryName(r.NvBase)!, $"{Path.GetFileNameWithoutExtension(r.NvBase)}_gris-sonde-{stamp}.nvbase");
-            GrayRefiner.AnchorBase(NvBase.Load(r.NvBase), res.Lut, $"gris repris de {Path.GetFileName(lutOut)} (affinage sonde)").Save(baseOut);
+            stamp = DateTime.Now.ToString("yyyyMMdd-HHmm");
+            lutOut = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(lutPath)}_gris-sonde-{stamp}.cube");
+            res.Lut.Save(lutOut, "LutSwitch gris affinés à la sonde");
+            if (r.NvBase != null && File.Exists(r.NvBase))
+            {
+                baseOut = Path.Combine(Path.GetDirectoryName(r.NvBase)!, $"{Path.GetFileNameWithoutExtension(r.NvBase)}_gris-sonde-{stamp}.nvbase");
+                var anchored = GrayRefiner.AnchorBase(NvBase.Load(r.NvBase), res.Lut, $"gris repris de {Path.GetFileName(lutOut)} (affinage sonde)");
+                // la carte applique-t-elle cette base comme prévu ? (mesure à travers le vrai pipeline, écran NVIDIA seulement)
+                if (_cfg.Calibration.RefineBase && NvPipeline.IsNvidia(d))
+                {
+                    var br = await RefineBaseThroughCardAsync(d, session, anchored, model, target, progress, ct);
+                    baseReport = br.Markdown();
+                    anchored = br.Base;
+                }
+                anchored.Save(baseOut);
+            }
         }
         var report = Path.Combine(dir, $"gris-sonde-{stamp}.md");
-        File.WriteAllText(report, res.Markdown());
+        File.WriteAllText(report, res.Markdown() + (baseReport != null ? "\n" + baseReport : ""));
         Log.Info($"Affinage des gris terminé : {res.History[0].GrayMean:0.00} → {res.GrayMean:0.00} ; {res.StopReason}");
         return new CalibrationRecord
         {
@@ -341,6 +346,81 @@ sealed partial class TrayApp : IAppHost
             NvBase = baseOut ?? r.NvBase, Lut3D = lutOut, Report = report, GrayMean = res.GrayMean, GrayMax = res.GrayMax,
         };
     }
+    /// <summary>
+    /// Base appliquée par le pilote, gris bruts mesurés : la regamma « carte » est corrigée tant que ça s'améliore
+    /// (cartes / pilotes qui n'appliquent pas la regamma comme la simulation). Laisse la base GPU neutre à la fin
+    /// (la réconciliation remet le mode choisi quand la mesure se termine).
+    /// </summary>
+    async Task<BaseRefineResult> RefineBaseThroughCardAsync(DisplayInfo d, MeasureSession session, NvBase start, IDisplayModel model, ColorTarget target, IProgress<string> progress, CancellationToken ct)
+    {
+        int pass = 0;
+        var refiner = new BaseRefiner(model, target, m => { Log.Info(m); progress.Report(m); });
+        try
+        {
+            var res = await refiner.RunAsync(start,
+                async (b, c) =>
+                {
+                    var chk = await Task.Run(() => NvPipeline.ApplyBase(d, b, Log.Info), c);
+                    if (!chk.Active) throw new InvalidOperationException("base GPU non appliquée : " + chk.Detail);
+                },
+                async (signals, c) =>
+                {
+                    pass++;
+                    var plan = signals.Select((s, i) => new Patch($"gris {i}", s, i == signals.Count - 1 ? PatchKind.White : PatchKind.Other)).ToList();
+                    var prog = new Progress<MeasureProgress>(p => progress.Report(Loc.F("cal.base.progress", pass, p.Done, p.Total, p.Remaining.TotalMinutes)));
+                    var set = await session.RunAsync(plan, prog, c, "base GPU à travers la carte");
+                    return set.Items.Select(m => m.Xyz).ToArray();
+                }, ct);
+            Log.Info($"Base GPU à travers la carte : {res.History[0].GrayMean:0.00} → {res.GrayMean:0.00} ; {res.StopReason}");
+            return res;
+        }
+        finally
+        {
+            try { await Task.Run(() => NvPipeline.Neutral(d, Log.Info)); } catch (Exception ex) { Log.Warn("remise à neutre après mesure de la base : " + ex.Message); }
+        }
+    }
+
+    async Task<CalibrationRecord> IAppHost.RefineBaseAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct)
+    {
+        var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
+        var basePath = r.NvBase is { } nb && File.Exists(nb) ? nb : throw new InvalidOperationException(Loc.T("cal.base.nobase"));
+        DisplayInfo? other = null;
+        if (r.Screen != null)
+            other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
+        var dir = Path.GetDirectoryName(basePath)!;
+        var icc = Path.Combine(dir, "ecran.icm");
+        if (!File.Exists(icc)) icc = _cfg.InputPath(_cfg.DisplayIcc);
+        if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
+        var model = new IccDisplayModel(IccFile.Load(icc));
+        var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
+        var target = TargetOf(def);
+        // départ = regamma voulue (une ancienne correction « carte » est refaite depuis zéro)
+        var start = NvBase.Load(basePath).WithCardRegamma(null);
+        Log.Info($"Base GPU à travers la carte : {basePath} (modèle {Path.GetFileName(icc)}, cible {def.Name})");
+        var (d, win, lease) = await AcquireMeasurementAsync(neutralize: true, other);
+        if (!NvPipeline.IsNvidia(d)) { lease.Dispose(); throw new InvalidOperationException(Loc.T("cal.base.notnvidia")); }
+        var probe = ProbeOpts().CreateProbe(bin);
+        BaseRefineResult res;
+        using (lease)
+        using (probe as IDisposable)
+            res = await RefineBaseThroughCardAsync(d, new MeasureSession(win, probe, PatternOpts()), start, model, target, progress, ct);
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmm");
+        var name = Path.GetFileNameWithoutExtension(basePath);
+        int cut = name.IndexOf("_carte-", StringComparison.Ordinal);
+        if (cut > 0) name = name[..cut];
+        var baseOut = Path.Combine(dir, $"{name}_carte-{stamp}.nvbase");
+        res.Base.Save(baseOut);
+        var report = Path.Combine(dir, $"base-carte-{stamp}.md");
+        File.WriteAllText(report, res.Markdown());
+        return new CalibrationRecord
+        {
+            Screen = r.Screen, ProfileId = r.ProfileId, Source = "sonde-base", Name = Loc.F("cal.base.name", res.History[0].GrayMean, res.GrayMean),
+            NvBase = baseOut, Lut3D = r.Lut3D, ResidualLut = r.ResidualLut, Report = report, GrayMean = res.GrayMean, GrayMax = res.GrayMax,
+            ColorMean = r.ColorMean, ColorMax = r.ColorMax,
+        };
+    }
+
     async Task<List<HealthItem>> IAppHost.CheckHealthAsync()
     {
         // lecture seulement, mais jamais en même temps qu'une application (même verrou que la réconciliation)

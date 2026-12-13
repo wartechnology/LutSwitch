@@ -63,7 +63,8 @@ public interface IAppHost
     /// lève InvalidOperationException avec un message lisible.
     /// </summary>
     /// <param name="screen">Nom d'un autre écran à calibrer ; null = écran piloté.</param>
-    Task<WizardSetup> CreateWizardAsync(string? screen = null, string? reuseTi3 = null);
+    /// <param name="profileId">Cible (profil SDR) à calibrer ; null = profil actif.</param>
+    Task<WizardSetup> CreateWizardAsync(string? screen = null, string? reuseTi3 = null, string? profileId = null);
     /// <summary>Mesures complètes récentes de cet écran (null = écran piloté), réutilisables.</summary>
     LutSwitch.Core.Wizard.ProfilingReuse.Found? PreviousMeasure(string? screen);
     /// <summary>Après l'assistant : profil mis à jour, mode réappliqué.</summary>
@@ -72,6 +73,8 @@ public interface IAppHost
     Task<VerifyResult> VerifyAsync(bool full, CancellationToken ct);
     /// <summary>Affine à la sonde les gris de la LUT de cette calibration (et de sa base) ; renvoie la nouvelle calibration (non mise en service).</summary>
     Task<CalibrationRecord> RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct);
+    /// <summary>Base GPU appliquée et mesurée à travers la carte ; regamma « carte » corrigée. Nouvelle calibration (même LUT).</summary>
+    Task<CalibrationRecord> RefineBaseAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct);
     Task<LatencyReport> LatencyTestAsync(GameEntry game, CancellationToken ct);
 
     /// <summary>Copie un fichier (.cube, .nvbase, .chc, .ti3) dans le dossier inputs et le rattache au profil actif si c'est une base ou une LUT.</summary>

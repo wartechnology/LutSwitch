@@ -680,6 +680,11 @@
                     <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.screen}" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
                     <TextBlock Foreground="{DynamicResource Text}" Text="{Binding WizardScreen.Label}" VerticalAlignment="Center" />
                   </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                    <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.target}" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding WizardTargets}" SelectedItem="{Binding WizardTarget}" DisplayMemberPath="Label" MinWidth="220" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.target.hint}" Margin="0,0,0,8" />
                   <TextBlock Style="{StaticResource H2}" Text="{l:T wiz.measure.choice}" />
                   <RadioButton GroupName="path" IsChecked="{Binding PathRefine}" IsEnabled="{Binding CanRefine}" Margin="0,4">
                     <StackPanel>
@@ -697,6 +702,13 @@
                     <StackPanel>
                       <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.refine}" />
                       <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.refine.hint}" Margin="0" />
+                    </StackPanel>
+                  </CheckBox>
+                  <CheckBox Margin="46,2,0,2" IsChecked="{Binding RefineBase}" IsEnabled="{Binding PathFull}"
+                            Visibility="{Binding RefineGrays, Converter={StaticResource Vis}}">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.refinebase}" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.refinebase.hint}" Margin="0" />
                     </StackPanel>
                   </CheckBox>
                   <CheckBox Margin="26,2,0,6" IsChecked="{Binding ReuseMeasure}" Content="{Binding PreviousMeasureLabel}"
@@ -843,6 +855,8 @@
                                Visibility="{Binding IsActive, Converter={StaticResource Vis}}" />
                     <Button Content="{l:T cal.refine}" Command="{Binding DataContext.RefineCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
                             ToolTip="{l:T cal.refine.hint}" Visibility="{Binding HasLut, Converter={StaticResource Vis}}" />
+                    <Button Content="{l:T cal.base}" Command="{Binding DataContext.RefineBaseCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                            ToolTip="{l:T cal.base.hint}" Visibility="{Binding HasBase, Converter={StaticResource Vis}}" />
                     <Button Content="{l:T cal.anchor}" Click="AnchorGrays" Tag="{Binding}" ToolTip="{l:T cal.anchor.hint}"
                             Visibility="{Binding HasLut, Converter={StaticResource Vis}}" />
                     <Button Content="{l:T cal.folder}" Command="{Binding DataContext.OpenCalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" />

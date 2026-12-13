@@ -9,6 +9,7 @@ static class DwmLutConfig
 {
     public static List<DwmLutMonitor> Read(string exePath)
     {
+        if (string.IsNullOrWhiteSpace(exePath)) return new();   // DwmLutGUI non configuré (installation neuve) : rien à lire, pas d'avertissement
         try
         {
             var file = Path.Combine(Path.GetDirectoryName(exePath)!, "config.xml");
