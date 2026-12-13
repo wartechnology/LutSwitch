@@ -229,7 +229,8 @@ public sealed class NvBase
     internal float[][] DegammaF() => Degamma.Select(c => c.Select(v => (float)Math.Clamp(v, 0, 1)).ToArray()).ToArray();
     /// <summary>Base avec une regamma « carte » (envoyée au pilote) ; la regamma voulue et la simulation restent inchangées.</summary>
     public NvBase WithCardRegamma(double[][]? card, params string[] extraComments) =>
-        new(Degamma, Matrix, Regamma, Comments.Concat(extraComments)) { SourcePath = SourcePath, CardRegamma = card };
+        new(Degamma, Matrix, Regamma, (card == null ? Comments.Where(c => !c.StartsWith("regamma carte corrigée", StringComparison.Ordinal)) : Comments).Concat(extraComments))
+        { SourcePath = SourcePath, CardRegamma = card };
 
     internal float[][] RegammaF() => (CardRegamma ?? Regamma).Select(c => c.Select(v => (float)Math.Clamp(v, 0, 1)).ToArray()).ToArray();
     internal float[] MatrixF() => Matrix.Select(v => (float)v).ToArray();

@@ -580,6 +580,53 @@ public class BaseRefinerTests
         Assert.True(res.GrayMean < 0.5, res.Markdown());
     }
     [Fact]
+    public async Task Une_carte_qui_ignore_la_regamma_est_detectee_et_recoit_une_base_portable()
+    {
+        // RTX 3080 constatée : degamma et matrice appliquées, regamma remplacée par la courbe sRGB
+        var model = new PowerDisplay();
+        LutSwitch.Core.Nvidia.NvBase? applied = null;
+        LutSwitch.Core.Color.Vec3 SrgbCard(LutSwitch.Core.Color.Vec3 s)
+        {
+            int c = (int)Math.Round(s.X * 255);
+            return LutSwitch.Core.Nvidia.NvPortable.SrgbCard8(applied!, c);
+        }
+        var logs = new List<string>();
+        var res = await new LutSwitch.Core.Fit.BaseRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24, logs.Add).RunAsync(Ideal(),
+            (b, ct) => { applied = b; return Task.CompletedTask; }, (sig, ct) => Task.FromResult(sig.Select(s => model.ToXyz(SrgbCard(s)) * 250).ToArray()));
+        Assert.True(LutSwitch.Core.Nvidia.NvPortable.IsPortable(res.Base), res.Markdown() + string.Join("\n", logs));
+        Assert.Contains("ignore la regamma", res.Note);
+        Assert.True(res.Errors[0] > 0.05 && res.Errors.Min() < 0.015, res.Markdown());
+        applied = res.Base;
+        var s10 = SrgbCard(LutSwitch.Core.Color.Vec3.All(26 / 255.0)).Y; var want = Ideal().Simulate8(26, 26, 26).Y;
+        Assert.True(Math.Abs(s10 / want - 1) < 0.02, $"10 % : carte {s10:0.0000} / voulu {want:0.0000}");
+    }
+
+    [Fact]
+    public void Une_base_portable_garde_les_gris_sur_les_deux_types_de_carte()
+    {
+        var b = Ideal();
+        var p = LutSwitch.Core.Nvidia.NvPortable.ToPortable(b);
+        Assert.Empty(p.Validate());
+        foreach (var c in new[] { 3, 13, 26, 51, 128, 230, 255 })
+        {
+            double want = b.Simulate8(c, c, c).Y;
+            Assert.True(Math.Abs(p.Simulate8(c, c, c).Y - want) < 0.002, $"code {c} carte normale");
+            Assert.True(Math.Abs(LutSwitch.Core.Nvidia.NvPortable.SrgbCard8(p, c).Y - want) < 0.002, $"code {c} carte sRGB");
+        }
+    }
+
+    [Fact]
+    public async Task Une_carte_normale_n_est_pas_prise_pour_une_carte_sRGB()
+    {
+        var model = new PowerDisplay();
+        LutSwitch.Core.Nvidia.NvBase? applied = null;
+        var res = await new LutSwitch.Core.Fit.BaseRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24).RunAsync(Ideal(),
+            (b, ct) => { applied = b; return Task.CompletedTask; },
+            (sig, ct) => Task.FromResult(sig.Select(s => { int c = (int)Math.Round(s.X * 255); return model.ToXyz(applied!.Simulate8(c, c, c)) * 250; }).ToArray()));
+        Assert.False(LutSwitch.Core.Nvidia.NvPortable.IsPortable(res.Base));
+        Assert.Equal("", res.Note);
+    }
+    [Fact]
     public void La_regamma_carte_survit_au_fichier_et_change_l_empreinte()
     {
         var b = Ideal();

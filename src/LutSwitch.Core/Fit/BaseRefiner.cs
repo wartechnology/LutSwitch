@@ -14,6 +14,8 @@ public sealed class BaseRefineResult
     public string StopReason { get; set; } = "";
     /// <summary>Écart des gris par passe (|ln Y| + 10 × xy, moyenne ; voir <see cref="BaseRefiner.Error"/>).</summary>
     public List<double> Errors { get; } = new();
+    /// <summary>Constat sur la carte (ex. regamma ignorée), vide sinon.</summary>
+    public string Note { get; set; } = "";
 
     public string Markdown()
     {
@@ -25,6 +27,7 @@ public sealed class BaseRefineResult
             string e = h.Index < Errors.Count ? $"{Errors[h.Index] * 100:0.0} %" : "—";
             sb.AppendLine($"| {h.Index} | {e} | {h.GrayMean:0.00} / {h.GrayMax:0.00} | {h.WhiteY:0.0} | {h.WhiteX:0.0000} ; {h.WhiteYxy:0.0000} | {h.WhiteDe:0.00} | {h.Decision} |");
         }
+        if (Note.Length > 0) sb.AppendLine().AppendLine("Constat : " + Note);
         sb.AppendLine().AppendLine("Arrêt : " + StopReason);
         return sb.ToString();
     }
@@ -92,7 +95,7 @@ public sealed class BaseRefiner
         NvBase? best = null; double bestErr = double.MaxValue, bestMean = 0, bestMax = 0, prevErr = double.NaN;
         var hist = new List<GrayRefineIteration>();
         var errs = new List<double>();
-        string stop = "";
+        string stop = "", res0Note = "";
         for (int it = 0; it <= MaxIterations; it++)
         {
             ct.ThrowIfCancellationRequested();
@@ -117,11 +120,22 @@ public sealed class BaseRefiner
             prevErr = err;
             // signal réellement produit par la carte ≈ signal voulu / rapport (le rapport vaut voulu / effectif)
             var produced = expected.Select((s, i) => new Vec3(s.X / ratios[i].X, s.Y / ratios[i].Y, s.Z / ratios[i].Z)).ToArray();
-            cur = Correct(cur, produced, ratios.Select(r => Vec3.All(1) + (r - Vec3.All(1)) * Damping).ToArray(), it + 1);
+            if (it == 0 && !NvPortable.IsPortable(cur) && IgnoresRegamma(cur, codes, produced, expected, ratios))
+            {
+                // la carte remplace la regamma par sRGB : base portable (gris dans la degamma), remesurée à la passe suivante
+                _log("base GPU : la carte ignore la regamma (courbe sRGB à la place) → base portable, gris repris dans la degamma");
+                res0Note = "la carte ignore la regamma envoyée (courbe sRGB à la place) : base portable, gris portés par la degamma";
+                cur = NvPortable.ToPortable(cur);
+                continue;
+            }
+            cur = NvPortable.IsPortable(cur)
+                ? NvPortable.CorrectDegamma(cur, codes.Select(c => c / 255.0).ToArray(), produced, expected.ToArray(), Damping, it + 1)
+                : Correct(cur, produced, ratios.Select(r => Vec3.All(1) + (r - Vec3.All(1)) * Damping).ToArray(), it + 1);
         }
         var res = new BaseRefineResult { Base = best!, GrayMean = bestMean, GrayMax = bestMax, StopReason = stop };
         res.History.AddRange(hist);
         res.Errors.AddRange(errs);
+        res.Note = res0Note;
         return res;
     }
 
@@ -159,6 +173,30 @@ public sealed class BaseRefiner
             reg[k] = dst;
         }
         return b.WithCardRegamma(reg, $"regamma carte corrigée à la sonde (passe {pass}) ; la regamma voulue (simulation, résidu) est inchangée");
+    }
+
+    /// <summary>
+    /// Vrai si les signaux produits collent nettement mieux à « regamma remplacée par sRGB » qu'à la base telle qu'envoyée
+    /// (gris hors blanc, 3 canaux, écart moyen |ln| ; au moins 2 % d'écart avec la base pour décider).
+    /// </summary>
+    public static bool IgnoresRegamma(NvBase b, int[] codes, Vec3[] produced, IReadOnlyList<Vec3> expected, Vec3[] ratios)
+    {
+        double eh = 0, es = 0; int n = 0;
+        for (int i = 0; i < codes.Length - 1; i++)
+        {
+            var s = NvPortable.SrgbCard8(b, codes[i]);
+            for (int k = 0; k < 3; k++)
+            {
+                double p = produced[i][k], e = expected[i][k], q = s[k];
+                double r = ratios[i][k];
+                if (r <= 0.501 || r >= 1.999 || r == 1) continue;   // rapport écrêté, inconnu (modèle non inversible) ou dans le bruit
+                if (p <= 1e-6 || e <= 1e-6 || q <= 1e-6) continue;
+                eh += Math.Abs(Math.Log(p / e)); es += Math.Abs(Math.Log(p / q)); n++;
+            }
+        }
+        if (n == 0) return false;
+        eh /= n; es /= n;
+        return eh > 0.02 && es < 0.6 * eh;
     }
 
     /// <summary>Position (0..1) où une table monotone atteint la valeur v (interpolation linéaire entre entrées).</summary>
