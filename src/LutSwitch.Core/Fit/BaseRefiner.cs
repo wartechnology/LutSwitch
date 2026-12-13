@@ -12,15 +12,19 @@ public sealed class BaseRefineResult
     public double GrayMax { get; init; }
     public List<GrayRefineIteration> History { get; } = new();
     public string StopReason { get; set; } = "";
-    /// <summary>Vrai si une passe corrigée a fait mieux que la base de départ.</summary>
-    public bool Improved => History.Count > 1 && GrayMean < History[0].GrayMean - 1e-9;
+    /// <summary>Écart des gris par passe (|ln Y| + 10 × xy, moyenne ; voir <see cref="BaseRefiner.Error"/>).</summary>
+    public List<double> Errors { get; } = new();
 
     public string Markdown()
     {
         var sb = new System.Text.StringBuilder("# Base GPU mesurée à travers la carte (sonde)\n\n" +
             "Gris envoyés tels quels, base GPU appliquée par le pilote : ce que la carte affiche vraiment.\n\n" +
-            "| Passe | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|\n");
-        foreach (var h in History) sb.AppendLine($"| {h.Index} | {h.GrayMean:0.00} / {h.GrayMax:0.00} | {h.WhiteY:0.0} | {h.WhiteX:0.0000} ; {h.WhiteYxy:0.0000} | {h.WhiteDe:0.00} | {h.Decision} |");
+            "| Passe | Écart des gris (luminance + teinte) | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|---|\n");
+        foreach (var h in History)
+        {
+            string e = h.Index < Errors.Count ? $"{Errors[h.Index] * 100:0.0} %" : "—";
+            sb.AppendLine($"| {h.Index} | {e} | {h.GrayMean:0.00} / {h.GrayMax:0.00} | {h.WhiteY:0.0} | {h.WhiteX:0.0000} ; {h.WhiteYxy:0.0000} | {h.WhiteDe:0.00} | {h.Decision} |");
+        }
         sb.AppendLine().AppendLine("Arrêt : " + StopReason);
         return sb.ToString();
     }
@@ -35,18 +39,43 @@ public sealed class BaseRefineResult
 public sealed class BaseRefiner
 {
     readonly GrayRefiner _analyser;
+    readonly ColorTarget _target;
     readonly Action<string> _log;
 
+    /// <summary>Niveaux mesurés : exactement des codes 8 bits (la cible est calculée sur le code réellement affiché).</summary>
     public double[] Levels => _analyser.Levels;
-    public int MaxIterations { get; init; } = 4;
+    public int MaxIterations { get; init; } = 6;
     public double Damping { get; init; } = 0.85;
-    public double MinGain { get; init; } = 0.03;
+    /// <summary>Gain minimal (écart moyen des gris, voir <see cref="Error"/>) pour continuer.</summary>
+    public double MinGain { get; init; } = 0.005;
+    /// <summary>Écart moyen en dessous duquel on s'arrête (≈ 1,5 % de luminance).</summary>
+    public double Good { get; init; } = 0.015;
 
     public BaseRefiner(IDisplayModel model, ColorTarget target, Action<string>? log = null)
     {
         _log = log ?? (_ => { });
+        _target = target;
+        var levels = new GrayRefiner(model, target).Levels.Select(Code).Where(c => c > 0 && c < 255).Distinct().Select(c => c / 255.0).ToArray();
         // écarts possibles bien plus grands que sur la LUT (−60 % de luminance vu à 10 %) : bornes larges
-        _analyser = new GrayRefiner(model, target) { RatioMin = 0.5, RatioMax = 2.0, Damping = 1 };
+        _analyser = new GrayRefiner(model, target) { RatioMin = 0.5, RatioMax = 2.0, Damping = 1, Levels = levels };
+    }
+
+    /// <summary>
+    /// Écart des gris (hors blanc) : moyenne de |ln(Y mesuré / Y visé)| + 10 × écart xy. Contrairement au ΔE00 (qui pèse peu
+    /// les gris sombres, comme dans HCFR), un gris à 10 % trop sombre de 25 % ou bleuté compte autant qu'un gris clair.
+    /// </summary>
+    public double Error(IReadOnlyList<Vec3> xyz)
+    {
+        var white = xyz[^1]; double sum = 0;
+        for (int i = 0; i < Levels.Length; i++)
+        {
+            var ideal = _target.WhiteUnit * _target.Eotf(Levels[i]) * white.Y;
+            var m = xyz[i];
+            if (m.Y <= 0 || ideal.Y <= 0) { sum += 1; continue; }
+            var a = Xy.FromXYZ(m); var b = Xy.FromXYZ(ideal);
+            sum += Math.Abs(Math.Log(m.Y / ideal.Y)) + 10 * Math.Max(Math.Abs(a.x - b.x), Math.Abs(a.y - b.y));
+        }
+        return sum / Levels.Length;
     }
 
     /// <summary>Code 8 bits affiché pour un niveau (les mires et le pilote travaillent sur ces codes).</summary>
@@ -60,8 +89,9 @@ public sealed class BaseRefiner
         var codes = Levels.Select(Code).Append(255).ToArray();
         var raw = codes.Select(c => Vec3.All(c / 255.0)).ToList();
         var cur = start;
-        NvBase? best = null; double bestMean = double.MaxValue, bestMax = 0, prevMean = double.NaN;
+        NvBase? best = null; double bestErr = double.MaxValue, bestMean = 0, bestMax = 0, prevErr = double.NaN;
         var hist = new List<GrayRefineIteration>();
+        var errs = new List<double>();
         string stop = "";
         for (int it = 0; it <= MaxIterations; it++)
         {
@@ -72,23 +102,26 @@ public sealed class BaseRefiner
             var expected = codes.Select(c => cur.Simulate8(c, c, c)).ToList();
             var (mean, max, ratios, wDe) = _analyser.Analyse(expected, xyz, xyz[^1]);
             var wxy = Xy.FromXYZ(xyz[^1]);
-            _log($"base GPU : passe {it} : ΔE00 {mean:0.00} / {max:0.00}, blanc {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000})");
+            double err = Error(xyz);
+            _log($"base GPU : passe {it} : écart des gris {err * 100:0.0} %, ΔE00 {mean:0.00} / {max:0.00}, blanc {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000})");
             string decision;
-            if (mean < bestMean - 1e-9) { best = cur; bestMean = mean; bestMax = max; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
+            if (err < bestErr - 1e-9) { best = cur; bestErr = err; bestMean = mean; bestMax = max; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
             else decision = "moins bonne : écartée";
             hist.Add(new GrayRefineIteration(it, mean, max, xyz[^1].Y, decision, wxy.x, wxy.y, wDe));
-            bool whiteOk = ratios[^1] == Vec3.All(1);
-            if (!double.IsNaN(prevMean) && mean > prevMean + MinGain) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
-            if (!double.IsNaN(prevMean) && Math.Abs(prevMean - mean) < MinGain && whiteOk) { stop = $"gain < {MinGain} (bruit de mesure)"; break; }
+            errs.Add(err);
+            if (!double.IsNaN(prevErr) && err > prevErr + 0.01) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
+            if (err < Good) { stop = $"écart des gris < {Good * 100:0.#} %"; break; }
+            if (!double.IsNaN(prevErr) && prevErr - err < MinGain) { stop = $"gain < {MinGain * 100:0.#} % (bruit de mesure)"; break; }
             if (ratios.All(r => r == Vec3.All(1))) { stop = "tous les paliers sont dans le bruit de mesure"; break; }
             if (it == MaxIterations) { stop = $"{MaxIterations} corrections faites"; break; }
-            prevMean = mean;
+            prevErr = err;
             // signal réellement produit par la carte ≈ signal voulu / rapport (le rapport vaut voulu / effectif)
             var produced = expected.Select((s, i) => new Vec3(s.X / ratios[i].X, s.Y / ratios[i].Y, s.Z / ratios[i].Z)).ToArray();
             cur = Correct(cur, produced, ratios.Select(r => Vec3.All(1) + (r - Vec3.All(1)) * Damping).ToArray(), it + 1);
         }
         var res = new BaseRefineResult { Base = best!, GrayMean = bestMean, GrayMax = bestMax, StopReason = stop };
         res.History.AddRange(hist);
+        res.Errors.AddRange(errs);
         return res;
     }
 
