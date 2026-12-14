@@ -367,6 +367,25 @@ public static class ProfilingReuse
         return x.Length > 1 && y.Length > 1 && x[1].Trim().Equals(y[1].Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Le plus récent profil mesuré (ecran.icm) de cet écran sous <paramref name="root"/>, ou null.</summary>
+    public static string? FindIcc(string root, string screenId)
+    {
+        if (!Directory.Exists(root)) return null;
+        string? best = null; DateTime when = DateTime.MinValue;
+        foreach (var m in Directory.EnumerateFiles(root, Marker, SearchOption.AllDirectories))
+        {
+            try
+            {
+                if (!Same(File.ReadAllText(m).Trim(), screenId)) continue;
+                var icc = Path.Combine(Path.GetDirectoryName(m)!, "ecran.icm");
+                var t = File.GetLastWriteTime(icc);
+                if (File.Exists(icc) && t > when) { best = icc; when = t; }
+            }
+            catch { }
+        }
+        return best;
+    }
+
     /// <summary>Le plus récent .ti3 complet de cet écran (moins de <paramref name="maxAge"/>), ou null.</summary>
     public static Found? Find(string root, string screenId, TimeSpan maxAge)
     {

@@ -168,15 +168,27 @@ sealed partial class TrayApp : IAppHost
     /// Profil de l'écran pour « Affiner » : ecran.icm de la calibration en service (à côté de sa base ou de sa LUT),
     /// sinon le profil déclaré dans la config s'il existe ; null sinon (jamais un fichier d'un autre PC).
     /// </summary>
-    string? CurrentIcc(params string?[] files)
+    string? CurrentIcc(params string?[] files) => FindIcc(null, files);
+
+    /// <summary>
+    /// ecran.icm d'un écran : à côté de l'un des fichiers donnés (base, LUT, résidu, rapport — ils peuvent venir de
+    /// calibrations différentes), sinon à côté des autres calibrations du même écran (les plus récentes d'abord), sinon le plus
+    /// récent profil mesuré pour cet écran (marqueur ecran.screen), sinon l'ancien profil configuré. Jamais celui d'un autre écran.
+    /// </summary>
+    string? FindIcc(string? screen, params string?[] files)
     {
-        foreach (var f in files)
+        static string? Next(string? f) => f == null ? null : Path.Combine(Path.GetDirectoryName(f) ?? "", "ecran.icm");
+        foreach (var f in files) if (Next(f) is { } i && File.Exists(i)) return i;
+        foreach (var r in _cfg.Calibrations.Where(r => string.Equals(r.Screen, screen, StringComparison.OrdinalIgnoreCase)).OrderByDescending(r => r.Date))
+            foreach (var f in new[] { r.NvBase, r.Lut3D, r.ResidualLut, r.Report })
+                if (Next(f) is { } i && File.Exists(i)) return i;
+        try
         {
-            if (f == null) continue;
-            var icc = Path.Combine(Path.GetDirectoryName(f) ?? "", "ecran.icm");
-            if (File.Exists(icc)) return icc;
+            var d = screen == null ? Display() : Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(screen, StringComparison.OrdinalIgnoreCase));
+            if (d != null && ProfilingReuse.FindIcc(_cfg.OutputPath, $"{d.DevicePath}|{d.FriendlyName}") is { } m) return m;
         }
-        return _cfg.LegacyGeneration ? _cfg.InputPath(_cfg.DisplayIcc) : null;
+        catch { }
+        return screen == null && _cfg.LegacyGeneration && File.Exists(_cfg.InputPath(_cfg.DisplayIcc)) ? _cfg.InputPath(_cfg.DisplayIcc) : null;
     }
 
     ProfilingReuse.Found? IAppHost.PreviousMeasure(string? screen)
@@ -414,10 +426,7 @@ sealed partial class TrayApp : IAppHost
             other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
         var dir = Path.GetDirectoryName(lutPath)!;
-        var icc = Path.Combine(dir, "ecran.icm");
-        // profil de la config seulement pour une ancienne calibration de l'écran piloté (jamais pour un autre écran)
-        if (!File.Exists(icc) && r.Screen == null && _cfg.LegacyGeneration) icc = _cfg.InputPath(_cfg.DisplayIcc);
-        if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
+        var icc = FindIcc(r.Screen, r.Lut3D, r.NvBase, r.ResidualLut, r.Report) ?? throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
         var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
         var target = TargetOf(def);
@@ -511,10 +520,7 @@ sealed partial class TrayApp : IAppHost
             other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
         var dir = Path.GetDirectoryName(basePath)!;
-        var icc = Path.Combine(dir, "ecran.icm");
-        // profil de la config seulement pour une ancienne calibration de l'écran piloté (jamais pour un autre écran)
-        if (!File.Exists(icc) && r.Screen == null && _cfg.LegacyGeneration) icc = _cfg.InputPath(_cfg.DisplayIcc);
-        if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
+        var icc = FindIcc(r.Screen, r.NvBase, r.Lut3D, r.ResidualLut, r.Report) ?? throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
         var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
         var target = TargetOf(def);
