@@ -203,8 +203,12 @@ public sealed class CalibrationWizard
                 P("optimisation de la base GPU…", 0.55);
                 var th = BaseParams.InitNovideo(pcs.Icc, target.Primaries, target.Gamma);
                 th = new BaseOptimizer(pcs, cube, _tune.Phase1).Optimize(th, ct);
-                if (_tune.Phase2.Iterations > 0) th = new BaseOptimizer(pcs, cube, _tune.Phase2).Optimize(th, ct);
-                start = BaseParams.ToNvBase(th, $"base GPU optimisée par l'assistant LutSwitch ({DateTime.Now:yyyy-MM-dd HH:mm})");
+                // 2e phase (atteignabilité base + résidu) seulement si la base est voulue pour l'Hybride : elle élargit la matrice
+                // et éloigne les couleurs de la base seule (ex. VA à boîtes quantiques : ΔE prim./sec. 1,2 → 2,0)
+                bool hybrid = _c.HybridBase && _tune.Phase2.Iterations > 0;
+                if (hybrid) th = new BaseOptimizer(pcs, cube, _tune.Phase2).Optimize(th, ct);
+                start = BaseParams.ToNvBase(th, $"base GPU optimisée par l'assistant LutSwitch ({DateTime.Now:yyyy-MM-dd HH:mm})",
+                    hybrid ? "optimisée pour l'Hybride (couleurs atteignables par base + résidu)" : "optimisée pour la base seule (jeux, Latence minimale)");
             }
             else
             {

@@ -80,6 +80,7 @@ public class FreshPcTests
         };
         var cal = new CalibrationSettings();          // défauts d'une installation neuve : gris + base à travers la carte
         Assert.True(cal.RefineGrays && cal.RefineBase && cal.FinalModeCheck);
+        Assert.False(cal.HybridBase);   // base la plus juste seule par défaut (jeux, Latence minimale)
         var wiz = new CalibrationWizard(new Applier(sim), session, new FakeProfiling(), cal, tune);
         var dir = TempDir();
         try

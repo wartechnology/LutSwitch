@@ -203,6 +203,12 @@ public sealed class CalibrationSettings
     public int DarkReadings { get; set; } = 6;
     /// <summary>Arrêt après 2 lectures concordantes (Readings / DarkReadings = maximum) ; faux = toujours le maximum.</summary>
     public bool AdaptiveReadings { get; set; } = true;
+    /// <summary>
+    /// Base GPU optimisée pour le mode Hybride : chaque couleur de la LUT doit rester atteignable par base + résidu (bureau exact),
+    /// au prix de couleurs moins justes avec la base seule (jeux, Latence minimale). Faux (défaut) : base la plus juste seule ;
+    /// en Hybride, les couleurs hors de portée de la base sont alors légèrement écrêtées sur le bureau.
+    /// </summary>
+    public bool HybridBase { get; set; }
     /// <summary>Fin de l'assistant : vérification dans chaque mode, et correction automatique (gris / blanc) si un mode sort de la tolérance.</summary>
     public bool FinalModeCheck { get; set; } = true;
     /// <summary>Vérifier tous les modes disponibles (Latence, Hybride, DWM seul) ; faux = seulement le mode en service.</summary>
