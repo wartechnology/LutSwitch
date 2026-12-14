@@ -16,6 +16,8 @@ public sealed class BaseRefineResult
     public List<double> Errors { get; } = new();
     /// <summary>Constat sur la carte (ex. regamma ignorée), vide sinon.</summary>
     public string Note { get; set; } = "";
+    /// <summary>Paliers de la meilleure passe : code 8 bits, Y visé, Y mesuré, xy mesuré, tolérance.</summary>
+    public List<(int Code, double Target, double Y, double x, double y, double Tol)> Steps { get; } = new();
 
     public string Markdown()
     {
@@ -29,6 +31,12 @@ public sealed class BaseRefineResult
         }
         if (Note.Length > 0) sb.AppendLine().AppendLine("Constat : " + Note);
         sb.AppendLine().AppendLine("Arrêt : " + StopReason);
+        if (Steps.Count > 0)
+        {
+            sb.AppendLine().AppendLine("## Paliers de la base gardée\n\n| Code (8 bits) | % | Y visé | Y mesuré | Écart | Tolérance | xy |\n|---|---|---|---|---|---|---|");
+            foreach (var s in Steps)
+                sb.AppendLine($"| {s.Code} | {s.Code / 2.55:0.0} | {s.Target:0.000} | {s.Y:0.000} | {(s.Y / s.Target - 1) * 100:+0.0;-0.0} % | ±{s.Tol * 100:0} % | {s.x:0.0000} ; {s.y:0.0000} |");
+        }
         return sb.ToString();
     }
 }
@@ -51,14 +59,26 @@ public sealed class BaseRefiner
     public double Damping { get; init; } = 0.85;
     /// <summary>Gain minimal (écart moyen des gris, voir <see cref="Error"/>) pour continuer.</summary>
     public double MinGain { get; init; } = 0.005;
-    /// <summary>Écart moyen en dessous duquel on s'arrête (≈ 1,5 % de luminance).</summary>
+    /// <summary>Écart moyen en dessous duquel on peut s'arrêter (≈ 1,5 % de luminance)…</summary>
     public double Good { get; init; } = 0.015;
+    /// <summary>
+    /// … à condition que chaque palier soit aussi dans sa tolérance : <see cref="StepTol"/> de luminance (+ 10 × xy),
+    /// élargie dans le noir où la sonde est moins précise (+ <see cref="StepTolNits"/> / Y visé en cd/m²).
+    /// Ex. ±3 % : ≈ ±4 % à 1 cd/m² (10 %), ±8 % à 0,2 cd/m².
+    /// </summary>
+    public double StepTol { get; init; } = 0.03;
+    public double StepTolNits { get; init; } = 0.01;
+    /// <summary>Paliers ajoutés dans les ombres (là où l'écart moyen les noie).</summary>
+    public static readonly double[] ShadowLevels = { 0.04, 0.0625, 0.0875, 0.125, 0.175 };
+    /// <summary>Paliers visés sous ce niveau (cd/m²) : corrigés, mais hors critère d'arrêt (lecture de sonde peu fiable).</summary>
+    public double MinStopNits { get; init; } = 0.3;
 
     public BaseRefiner(IDisplayModel model, ColorTarget target, Action<string>? log = null)
     {
         _log = log ?? (_ => { });
         _target = target;
-        var levels = new GrayRefiner(model, target).Levels.Select(Code).Where(c => c > 0 && c < 255).Distinct().Select(c => c / 255.0).ToArray();
+        var levels = new GrayRefiner(model, target).Levels.Concat(ShadowLevels).Select(Code).Where(c => c > 0 && c < 255)
+            .Distinct().OrderBy(c => c).Select(c => c / 255.0).ToArray();
         // écarts possibles bien plus grands que sur la LUT (−60 % de luminance vu à 10 %) : bornes larges
         _analyser = new GrayRefiner(model, target) { RatioMin = 0.5, RatioMax = 2.0, Damping = 1, Levels = levels };
     }
@@ -81,6 +101,26 @@ public sealed class BaseRefiner
         return sum / Levels.Length;
     }
 
+    /// <summary>Écart d'un palier (|ln Y| + 10 × xy) et sa tolérance ; null si inexploitable.</summary>
+    (double Err, double Tol, double Target)? Step(IReadOnlyList<Vec3> xyz, int i)
+    {
+        var white = xyz[^1];
+        var ideal = _target.WhiteUnit * _target.Eotf(Levels[i]) * white.Y;
+        var m = xyz[i];
+        if (m.Y <= 0 || ideal.Y <= 0) return null;
+        var a = Xy.FromXYZ(m); var b = Xy.FromXYZ(ideal);
+        return (Math.Abs(Math.Log(m.Y / ideal.Y)) + 10 * Math.Max(Math.Abs(a.x - b.x), Math.Abs(a.y - b.y)), StepTol + StepTolNits / ideal.Y, ideal.Y);
+    }
+
+    /// <summary>Paliers hors tolérance (voir <see cref="StepTol"/>).</summary>
+    public List<int> OutOfTolerance(IReadOnlyList<Vec3> xyz)
+    {
+        var bad = new List<int>();
+        for (int i = 0; i < Levels.Length; i++)
+            if (Step(xyz, i) is not { } s ? true : s.Target >= MinStopNits && s.Err > s.Tol) bad.Add(i);
+        return bad;
+    }
+
     /// <summary>Code 8 bits affiché pour un niveau (les mires et le pilote travaillent sur ces codes).</summary>
     public static int Code(double g) => (int)Math.Round(Math.Clamp(g, 0, 1) * 255);
 
@@ -93,6 +133,8 @@ public sealed class BaseRefiner
         var raw = codes.Select(c => Vec3.All(c / 255.0)).ToList();
         var cur = start;
         NvBase? best = null; double bestErr = double.MaxValue, bestMean = 0, bestMax = 0, prevErr = double.NaN;
+        Vec3[]? bestXyz = null;
+        int prevBad = int.MaxValue;
         var hist = new List<GrayRefineIteration>();
         var errs = new List<double>();
         string stop = "", res0Note = "";
@@ -108,16 +150,19 @@ public sealed class BaseRefiner
             double err = Error(xyz);
             _log($"base GPU : passe {it} : écart des gris {err * 100:0.0} %, ΔE00 {mean:0.00} / {max:0.00}, blanc {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000})");
             string decision;
-            if (err < bestErr - 1e-9) { best = cur; bestErr = err; bestMean = mean; bestMax = max; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
+            var bad = OutOfTolerance(xyz);
+            if (bad.Count > 0) _log($"base GPU : paliers hors tolérance : {string.Join(", ", bad.Select(i => Code(Levels[i])))}");
+            if (err < bestErr - 1e-9) { best = cur; bestErr = err; bestMean = mean; bestMax = max; bestXyz = xyz; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
             else decision = "moins bonne : écartée";
             hist.Add(new GrayRefineIteration(it, mean, max, xyz[^1].Y, decision, wxy.x, wxy.y, wDe));
             errs.Add(err);
             if (!double.IsNaN(prevErr) && err > prevErr + 0.01) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
-            if (err < Good) { stop = $"écart des gris < {Good * 100:0.#} %"; break; }
-            if (!double.IsNaN(prevErr) && prevErr - err < MinGain) { stop = $"gain < {MinGain * 100:0.#} % (bruit de mesure)"; break; }
+            if (err < Good && bad.Count == 0) { stop = $"écart des gris < {Good * 100:0.#} % et chaque palier dans sa tolérance"; break; }
+            // gain moyen faible : on continue tant que des paliers hors tolérance rentrent (ombres noyées dans la moyenne)
+            if (!double.IsNaN(prevErr) && prevErr - err < MinGain && bad.Count >= prevBad) { stop = $"gain < {MinGain * 100:0.#} % (bruit de mesure)"; break; }
             if (ratios.All(r => r == Vec3.All(1))) { stop = "tous les paliers sont dans le bruit de mesure"; break; }
             if (it == MaxIterations) { stop = $"{MaxIterations} corrections faites"; break; }
-            prevErr = err;
+            prevErr = err; prevBad = bad.Count;
             // signal réellement produit par la carte ≈ signal voulu / rapport (le rapport vaut voulu / effectif)
             var produced = expected.Select((s, i) => new Vec3(s.X / ratios[i].X, s.Y / ratios[i].Y, s.Z / ratios[i].Z)).ToArray();
             if (it == 0 && !NvPortable.IsPortable(cur) && IgnoresRegamma(cur, codes, produced, expected, ratios))
@@ -136,6 +181,9 @@ public sealed class BaseRefiner
         res.History.AddRange(hist);
         res.Errors.AddRange(errs);
         res.Note = res0Note;
+        if (bestXyz != null)
+            for (int i = 0; i < Levels.Length; i++)
+                if (Step(bestXyz, i) is { } s) { var q = Xy.FromXYZ(bestXyz[i]); res.Steps.Add((Code(Levels[i]), s.Target, bestXyz[i].Y, q.x, q.y, s.Tol)); }
         return res;
     }
 

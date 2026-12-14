@@ -191,6 +191,8 @@ public sealed class CalibrationSettings
     /// <summary>Attente après chaque changement de mire. Mesuré sur le LG WOLED : à 1 s les gris sont encore 2–3 % sous HCFR, à 3 s ils le rejoignent.</summary>
     public int SettleMs { get; set; } = 3000;
     public int Readings { get; set; } = 3;
+    /// <summary>Lectures sur les mires sombres (&lt; 20 %) ; 0 = comme Readings.</summary>
+    public int DarkReadings { get; set; } = 6;
     public double WindowPercent { get; set; } = 10;
     /// <summary>Fond des mires : « black » (défaut, pas d'ABL sur OLED), « apl » (APL constant), « gray:0.1 ».</summary>
     public string Background { get; set; } = "black";

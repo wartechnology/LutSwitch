@@ -50,6 +50,7 @@ public sealed class MeasureSession
                 await _display.ShowAsync(p, ct);
                 if (_s.Settle > TimeSpan.Zero) await _delay(_s.Settle, ct);
                 int n = Math.Max(1, _s.Readings);
+                if (Math.Max(p.Rgb.X, Math.Max(p.Rgb.Y, p.Rgb.Z)) < _s.DarkLevel) n = Math.Max(n, _s.DarkReadings);
                 var reads = new List<Vec3>(n);
                 for (int k = 0; k < n; k++)
                 {

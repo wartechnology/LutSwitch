@@ -1263,6 +1263,7 @@ public sealed class MainViewModel : Observable
         Cal.Damping = Math.Clamp(Cal.Damping, 0.1, 1);
         Cal.MaxIterations = Math.Clamp(Cal.MaxIterations, 1, 12);
         Cal.Readings = Math.Clamp(Cal.Readings, 1, 10);
+        Cal.DarkReadings = Math.Clamp(Cal.DarkReadings, 0, 20);
         Cal.SettleMs = Math.Clamp(Cal.SettleMs, 0, 5000);
         Cal.WindowPercent = Math.Clamp(Cal.WindowPercent, 1, 100);
         Host.SaveSettings();

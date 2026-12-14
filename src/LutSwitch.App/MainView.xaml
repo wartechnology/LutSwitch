@@ -964,6 +964,8 @@
                 <StackPanel Grid.Row="5" Grid.Column="1" Margin="0,3,0,8">
                   <TextBox Text="{Binding Cal.Readings}" Width="80" HorizontalAlignment="Left" />
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.readings.hint}" Margin="0,4,0,0" />
+                  <TextBox Text="{Binding Cal.DarkReadings}" Width="80" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                  <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.darkreadings.hint}" Margin="0,4,0,0" />
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="6" Text="{l:T adv.window}" Margin="0,9,12,0" TextWrapping="Wrap" />
                 <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,3,0,8">

@@ -32,6 +32,9 @@ public sealed record PatternSettings
     public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(3000);
     /// <summary>Nombre de lectures moyennées par mire.</summary>
     public int Readings { get; init; } = 1;
+    /// <summary>Lectures sur les mires sombres (canal max &lt; <see cref="DarkLevel"/>) : la sonde y est moins précise. 0 = comme <see cref="Readings"/>.</summary>
+    public int DarkReadings { get; init; }
+    public double DarkLevel { get; init; } = 0.2;
     /// <summary>Profondeur de la mire (10 bits : R10G10B10A2).</summary>
     public int Bits { get; init; } = 10;
 }

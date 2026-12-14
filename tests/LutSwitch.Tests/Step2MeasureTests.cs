@@ -273,6 +273,16 @@ public class Step2MeasureTests
         }
     }
 
+    [Fact]
+    public async Task Plus_de_lectures_sur_les_mires_sombres()
+    {
+        var model = new IccDisplayModel(IccFile.Load(TestData.Path(TestData.Icc)));
+        var sim = new SimulatedDisplay(model, 335) { NoiseY = 0.01, NoiseXy = 0.0005 };
+        var set = await new MeasureSession(sim, sim, new PatternSettings { Readings = 3, DarkReadings = 6, Settle = TimeSpan.Zero }).RunAsync(MeasurementPlans.Grays10());
+        Assert.All(set.Items, m => Assert.Equal(Math.Max(m.Patch.Rgb.X, Math.Max(m.Patch.Rgb.Y, m.Patch.Rgb.Z)) < 0.2 ? 6 : 3, m.Samples));
+        Assert.Contains(set.Items, m => m.Samples == 6);
+    }
+
     sealed class SyncProgress<T> : IProgress<T>
     {
         readonly Action<T> _a;

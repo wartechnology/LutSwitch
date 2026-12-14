@@ -565,6 +565,30 @@ public class BaseRefinerTests
     }
 
     [Fact]
+    public async Task Des_ombres_trop_claires_sont_corrigees_palier_par_palier()
+    {
+        // carte qui éclaircit seulement le bas (lit la regamma plus haut près du noir) : la moyenne bouge peu, les ombres beaucoup
+        var model = new PowerDisplay();
+        LutSwitch.Core.Nvidia.NvBase? applied = null;
+        LutSwitch.Core.Color.Vec3 Lift(LutSwitch.Core.Color.Vec3 s)
+        {
+            int c = (int)Math.Round(s.X * 255); var lin = applied!.Linear8(c, c, c); var tab = applied.CardRegamma ?? applied.Regamma;
+            double R(double[] t, double x) => LutSwitch.Core.Nvidia.NvBase.Interp(t, Math.Min(1, x * (1 + 0.5 * Math.Exp(-x / 0.004))));
+            return new(R(tab[0], lin.X), R(tab[1], lin.Y), R(tab[2], lin.Z));
+        }
+        var r = new LutSwitch.Core.Fit.BaseRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24);
+        Assert.Contains(26, r.Levels.Select(LutSwitch.Core.Fit.BaseRefiner.Code));
+        Assert.Contains(16, r.Levels.Select(LutSwitch.Core.Fit.BaseRefiner.Code));   // paliers d'ombre ajoutés
+        var res = await r.RunAsync(Ideal(), (b, ct) => { applied = b; return Task.CompletedTask; },
+            (sig, ct) => Task.FromResult(sig.Select(s => model.ToXyz(Lift(s)) * 250).ToArray()));
+        var md = res.Markdown();
+        Assert.Contains("Paliers de la base gardée", md);
+        var s26 = res.Steps.Single(s => s.Code == 26);
+        Assert.True(Math.Abs(s26.Y / s26.Target - 1) < 0.03, md);
+        Assert.All(res.Steps.Where(s => s.Target >= 0.3), s => Assert.True(Math.Abs(Math.Log(s.Y / s.Target)) <= s.Tol, md));
+    }
+
+    [Fact]
     public async Task Une_carte_qui_tronque_l_index_ne_fait_jamais_pire_que_la_base_de_depart()
     {
         var model = new PowerDisplay();
