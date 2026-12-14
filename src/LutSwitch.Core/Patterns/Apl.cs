@@ -35,6 +35,11 @@ public sealed record PatternSettings
     /// <summary>Lectures sur les mires sombres (canal max &lt; <see cref="DarkLevel"/>) : la sonde y est moins précise. 0 = comme <see cref="Readings"/>.</summary>
     public int DarkReadings { get; init; }
     public double DarkLevel { get; init; } = 0.2;
+    /// <summary>
+    /// Lectures adaptatives : après 2 lectures concordantes (luminance à ±0,4 % + 0,004 cd/m², xy à ±0,0006), on s'arrête ;
+    /// sinon on continue jusqu'à <see cref="Readings"/> / <see cref="DarkReadings"/>. Faux = toujours le nombre maximal.
+    /// </summary>
+    public bool Adaptive { get; init; }
     /// <summary>Profondeur de la mire (10 bits : R10G10B10A2).</summary>
     public int Bits { get; init; } = 10;
     /// <summary>

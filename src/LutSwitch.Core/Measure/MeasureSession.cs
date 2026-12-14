@@ -59,7 +59,9 @@ public sealed class MeasureSession
                     if (Math.Max(p.Rgb.X, Math.Max(p.Rgb.Y, p.Rgb.Z)) >= 0.05 && v.X <= 0 && v.Y <= 0 && v.Z <= 0)
                         throw new ProbeException($"lecture nulle sur « {p.Label} » : sonde retirée ou mal posée, ou écran éteint ?");
                     reads.Add(v);
+                    if (_s.Adaptive && reads.Count >= 2 && Agree(reads)) break;
                 }
+                n = reads.Count;
                 var mean = reads.Aggregate(new Vec3(0, 0, 0), (a, v) => a + v) / n;
                 double std = n > 1 ? Math.Sqrt(reads.Sum(v => (v.Y - mean.Y) * (v.Y - mean.Y)) / (n - 1)) : 0;
                 set.Items.Add(new Measurement(p, mean, n, std));
@@ -69,5 +71,14 @@ public sealed class MeasureSession
         }
         finally { _display.Hide(); }
         return set;
+    }
+
+    /// <summary>Lectures concordantes : écart de luminance ≤ 0,4 % + 0,004 cd/m² et écart xy ≤ 0,0006 entre extrêmes.</summary>
+    internal static bool Agree(IReadOnlyList<Vec3> reads)
+    {
+        double ymin = reads.Min(v => v.Y), ymax = reads.Max(v => v.Y), ym = reads.Average(v => v.Y);
+        if (ymax - ymin > 0.004 * Math.Abs(ym) + 0.004) return false;
+        var xy = reads.Select(Xy.FromXYZ).ToList();
+        return xy.Max(q => q.x) - xy.Min(q => q.x) <= 0.0006 && xy.Max(q => q.y) - xy.Min(q => q.y) <= 0.0006;
     }
 }

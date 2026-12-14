@@ -283,6 +283,18 @@ public class Step2MeasureTests
         Assert.Contains(set.Items, m => m.Samples == 6);
     }
 
+    [Fact]
+    public async Task Lectures_adaptatives_s_arretent_quand_elles_concordent()
+    {
+        var model = new IccDisplayModel(IccFile.Load(TestData.Path(TestData.Icc)));
+        var calm = new SimulatedDisplay(model, 335);                                   // sans bruit : 2 lectures suffisent
+        var set = await new MeasureSession(calm, calm, new PatternSettings { Readings = 3, DarkReadings = 6, Settle = TimeSpan.Zero, Adaptive = true }).RunAsync(MeasurementPlans.Grays10());
+        Assert.All(set.Items, m => Assert.Equal(2, m.Samples));
+        var noisy = new SimulatedDisplay(model, 335, 3) { NoiseY = 0.03 };            // bruit fort : on va jusqu'au maximum
+        set = await new MeasureSession(noisy, noisy, new PatternSettings { Readings = 3, DarkReadings = 6, Settle = TimeSpan.Zero, Adaptive = true }).RunAsync(MeasurementPlans.Grays10());
+        Assert.Contains(set.Items, m => m.Samples == 6);
+    }
+
     sealed class SyncProgress<T> : IProgress<T>
     {
         readonly Action<T> _a;

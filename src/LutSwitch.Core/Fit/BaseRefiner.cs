@@ -150,11 +150,17 @@ public sealed class BaseRefiner
         var hist = new List<GrayRefineIteration>();
         var errs = new List<double>();
         string stop = "", res0Note = "";
+        Vec3[]? prevKeys = null, prevXyz = null;
         for (int it = 0; it <= MaxIterations; it++)
         {
             ct.ThrowIfCancellationRequested();
             await apply(cur, ct);
-            var xyz = await measure(raw, ct);
+            // empreinte de chaque code : linéaire après degamma + matrice, et table de regamma (carte) à cet endroit
+            var b0 = cur;
+            var keys = codes.Select(c => { var l = b0.Linear8(c, c, c); var t = b0.CardRegamma ?? b0.Regamma;
+                return new Vec3(l.X + NvBase.Interp(t[0], Math.Clamp(l.X, 0, 1)) * 7, l.Y + NvBase.Interp(t[1], Math.Clamp(l.Y, 0, 1)) * 7, l.Z + NvBase.Interp(t[2], Math.Clamp(l.Z, 0, 1)) * 7); }).ToList();
+            var xyz = await GrayRefiner.MeasureChangedAsync(raw, keys, prevKeys, prevXyz, measure, _log, ct);
+            prevKeys = keys.ToArray(); prevXyz = xyz;
             // signal que la base devrait envoyer à l'écran pour chaque gris (simulation exacte du pipeline)
             var expected = codes.Select(c => cur.Simulate8(c, c, c)).ToList();
             var (mean, max, ratios, wDe) = _analyser.Analyse(expected, xyz, xyz[^1]);

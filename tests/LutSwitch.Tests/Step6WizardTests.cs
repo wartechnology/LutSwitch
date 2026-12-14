@@ -370,7 +370,10 @@ public class GrayRefinerTests
         var real = new PowerDisplay(2.32, new LutSwitch.Core.Color.Vec3(1, 0.98, 0.95));            // l'écran réel
         var lut = LutSwitch.Core.Icc.CubeLut.FromFunction(33, v => v.Map(x => Math.Pow(x, 2.4 / 2.2)));
         var r = new LutSwitch.Core.Fit.GrayRefiner(model, LutSwitch.Core.Measure.ColorTarget.Rec709G24);
-        var res = await r.RunAsync(lut, (sig, ct) => Task.FromResult(sig.Select(s => real.ToXyz(s) * 400).ToArray()));
+        int shown = 0, passes = 0;
+        var res = await r.RunAsync(lut, (sig, ct) => { shown += sig.Count; passes++; return Task.FromResult(sig.Select(s => real.ToXyz(s) * 400).ToArray()); });
+        // après la 1re passe, seuls les paliers modifiés (et le blanc) sont remesurés
+        Assert.True(passes < 2 || shown < passes * (r.Levels.Length + 1), $"{shown} mires pour {passes} passes");
         Assert.True(res.History[0].GrayMean > 1.0, $"départ {res.History[0].GrayMean}");   // paliers d'ombre inclus : ΔE00 faibles, moyenne plus basse
         Assert.True(res.GrayMean < 0.3, $"fin {res.GrayMean} ({res.StopReason})");
         var w = real.ToXyz(res.Lut.SampleTetra(LutSwitch.Core.Color.Vec3.All(1)));

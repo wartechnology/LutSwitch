@@ -201,6 +201,8 @@ public sealed class CalibrationSettings
     public int Readings { get; set; } = 3;
     /// <summary>Lectures sur les mires sombres (&lt; 20 %) ; 0 = comme Readings.</summary>
     public int DarkReadings { get; set; } = 6;
+    /// <summary>Arrêt après 2 lectures concordantes (Readings / DarkReadings = maximum) ; faux = toujours le maximum.</summary>
+    public bool AdaptiveReadings { get; set; } = true;
     /// <summary>Fin de l'assistant : vérification dans chaque mode, et correction automatique (gris / blanc) si un mode sort de la tolérance.</summary>
     public bool FinalModeCheck { get; set; } = true;
     /// <summary>Vérifier tous les modes disponibles (Latence, Hybride, DWM seul) ; faux = seulement le mode en service.</summary>

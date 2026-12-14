@@ -66,12 +66,14 @@ public sealed class GrayRefiner
         int bestBad = int.MaxValue, prevBad = int.MaxValue;
         var hist = new List<GrayRefineIteration>();
         string stop = "";
+        Vec3[]? prevSig = null, prevXyz = null;
         for (int it = 0; it <= MaxIterations; it++)
         {
             ct.ThrowIfCancellationRequested();
             var lut = cur;
             var signals = Levels.Select(g => lut.SampleTetra(Vec3.All(g))).Append(lut.SampleTetra(Vec3.All(1))).ToList();
-            var xyz = await measure(signals, ct);
+            var xyz = await MeasureChangedAsync(signals, signals, prevSig, prevXyz, measure, _log, ct);
+            prevSig = signals.ToArray(); prevXyz = xyz;
             var white = xyz[^1];
             var (mean, max, ratios, wDe) = Analyse(signals, xyz, white);
             var wxy = Xy.FromXYZ(white);
@@ -94,6 +96,24 @@ public sealed class GrayRefiner
         }
         var res = new GrayRefineResult { Lut = best!, GrayMean = bestMean, GrayMax = bestMax, StopReason = stop };
         res.History.AddRange(hist);
+        return res;
+    }
+
+    /// <summary>
+    /// Mesure seulement les mires dont l'empreinte (signal réellement envoyé) a changé depuis la passe précédente, plus le blanc
+    /// (dernier, référence de chaque passe) ; les autres reprennent leur mesure précédente. Une correction ne touche pas les paliers
+    /// déjà justes (rapport 1 aux nœuds) : les remesurer ne faisait que coûter du temps.
+    /// </summary>
+    internal static async Task<Vec3[]> MeasureChangedAsync(IReadOnlyList<Vec3> display, IReadOnlyList<Vec3> keys, Vec3[]? prevKeys, Vec3[]? prevXyz,
+        Func<IReadOnlyList<Vec3>, CancellationToken, Task<Vec3[]>> measure, Action<string> log, CancellationToken ct)
+    {
+        if (prevKeys == null || prevXyz == null || prevKeys.Length != keys.Count) return await measure(display, ct);
+        static bool Same(Vec3 a, Vec3 b) => Math.Abs(a.X - b.X) < 1e-7 && Math.Abs(a.Y - b.Y) < 1e-7 && Math.Abs(a.Z - b.Z) < 1e-7;
+        var idx = Enumerable.Range(0, keys.Count).Where(i => i == keys.Count - 1 || !Same(keys[i], prevKeys[i])).ToList();
+        var sub = await measure(idx.Select(i => display[i]).ToList(), ct);
+        var res = prevXyz.ToArray();
+        for (int k = 0; k < idx.Count; k++) res[idx[k]] = sub[k];
+        log($"{idx.Count - 1} palier(s) modifié(s) remesuré(s) + blanc ; {keys.Count - idx.Count} repris tels quels");
         return res;
     }
 

@@ -95,6 +95,7 @@ sealed partial class TrayApp : IAppHost
         Settle = TimeSpan.FromMilliseconds(_cfg.Calibration.SettleMs),
         Readings = Math.Max(1, _cfg.Calibration.Readings),
         DarkReadings = Math.Max(0, _cfg.Calibration.DarkReadings),
+        Adaptive = _cfg.Calibration.AdaptiveReadings,
         WindowArea = Math.Clamp(_cfg.Calibration.WindowPercent / 100, 0.01, 1),
         Background = Core.Patterns.Apl.ParseBackground(_cfg.Calibration.Background).Mode,
         BackgroundLevel = Core.Patterns.Apl.ParseBackground(_cfg.Calibration.Background).Level,
