@@ -24,7 +24,7 @@ public partial class MainView : UserControl
     /// <summary>Fenêtre posée sur l'écran présélectionné ; renvoie l'écran où l'utilisateur l'a laissée, ou null.</summary>
     string? AskScreen(string? preselected)
     {
-        var w = new PlacementWindow(this, preselected) { Owner = Window.GetWindow(this) };
+        var w = new PlacementWindow(this, preselected, Vm) { Owner = Window.GetWindow(this) };
         return w.ShowDialog() == true ? w.Gdi : null;
     }
 

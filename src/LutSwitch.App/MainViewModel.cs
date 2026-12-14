@@ -1020,6 +1020,14 @@ public sealed class MainViewModel : Observable
 
     public async Task VerifyAsync(bool full)
     {
+        if (ConfirmScreen != null)
+        {
+            string? piloted;
+            try { piloted = Host.Screens().FirstOrDefault(s => s.Piloted)?.Gdi; } catch { piloted = null; }
+            var gdi = ConfirmScreen(piloted);
+            if (gdi == null) { VerifyMessage = Loc.T("wiz.cancelled"); return; }
+            if (piloted != null && !gdi.Equals(piloted, StringComparison.OrdinalIgnoreCase)) { VerifyMessage = Loc.T("verify.otherscreen"); return; }
+        }
         VerifyBusy = true; VerifyMessage = Loc.T("common.busy");
         try
         {

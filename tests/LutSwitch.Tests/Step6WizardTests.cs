@@ -444,6 +444,7 @@ public class FirstRunTests
         Assert.Equal("none", s.Mode);
         Assert.False(s.Hdr.ManageDwmLut);
         Assert.Equal("", s.Hdr.DwmLutPath);
+        Assert.Equal("", s.Calibration.Technology);   // type de dalle jamais supposé : demandé avant chaque mesure
     }
 }
 

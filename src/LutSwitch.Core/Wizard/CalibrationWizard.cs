@@ -209,7 +209,7 @@ public sealed class CalibrationWizard
             else
             {
                 start = currentBase ?? throw new InvalidOperationException("aucune base GPU à affiner : lancez une calibration complète");
-                if (icc == null) throw new InvalidOperationException("profil de l'écran manquant");
+                if (icc == null) throw new InvalidOperationException(LutSwitch.Core.Localization.Loc.T("wiz.refine.noicc"));
             }
             var iccModel = new IccDisplayModel(IccFile.Load(icc));
             var outcome = new WizardOutcome { WorkDir = work, Path = path, Icc = icc, Lut = lut, Base = start };

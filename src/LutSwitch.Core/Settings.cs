@@ -183,7 +183,7 @@ public sealed class CalibrationSettings
     /// <summary>Dossier bin d'ArgyllCMS ; vide = recherche automatique (DisplayCAL, ARGYLL_BIN, PATH).</summary>
     public string? ArgyllBin { get; set; }
     /// <summary>Type d'écran : woled, qdoled, lcd, lcdwide.</summary>
-    public string Technology { get; set; } = "woled";
+    public string Technology { get; set; } = "";
     /// <summary>Correction spectrale de la sonde (.ccss / .ccmx).</summary>
     public string? Correction { get; set; }
     /// <summary>Type d'affichage Argyll (-y) ; vide = celui de la correction / défaut.</summary>

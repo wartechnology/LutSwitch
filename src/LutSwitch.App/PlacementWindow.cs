@@ -16,10 +16,10 @@ public sealed class PlacementWindow : Window
     /// <summary>Écran choisi (\\.\DISPLAYn), null si annulé.</summary>
     public string? Gdi { get; private set; }
 
-    public PlacementWindow(FrameworkElement themeSource, string? startOn = null)
+    public PlacementWindow(FrameworkElement themeSource, string? startOn = null, MainViewModel? probe = null)
     {
         Title = Loc.T("wiz.place.title");
-        Width = 520; Height = 300; MinWidth = 400; MinHeight = 240;
+        Width = 560; Height = probe != null ? 470 : 300; MinWidth = 420; MinHeight = 240;
         WindowStartupLocation = startOn == null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.Manual;
         Brush B(string k) => (Brush)themeSource.FindResource(k);
         Background = B("Bg");
@@ -34,7 +34,33 @@ public sealed class PlacementWindow : Window
         var cancel = new Button { Content = Loc.T("common.cancel"), IsCancel = true };
         ok.Click += (_, _) => { Gdi = MonitorOf(this); DialogResult = true; };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { ok, cancel } };
-        var panel = new StackPanel { Margin = new Thickness(28, 24, 28, 24), Children = { title, text, screen, buttons } };
+        var panel = new StackPanel { Margin = new Thickness(28, 24, 28, 24), Children = { title, text, screen } };
+        if (probe != null)
+        {
+            // avant chaque mesure : type de dalle et correction de sonde, confirmés (rien n'est supposé)
+            panel.Children.Add(new TextBlock { Text = Loc.T("wiz.place.tech"), Foreground = B("Text"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            var tech = new ComboBox { ItemsSource = probe.Techs, DisplayMemberPath = "Label", Margin = new Thickness(0, 0, 0, 12), MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
+            bool chosen = !string.IsNullOrWhiteSpace(probe.Host.Settings.Calibration.Technology);
+            if (chosen) tech.SelectedItem = probe.Tech;
+            panel.Children.Add(tech);
+            panel.Children.Add(new TextBlock { Text = Loc.T("wiz.place.correction"), Foreground = B("Text"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            var corr = new TextBlock { Foreground = B("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+            void ShowCorr() => corr.Text = string.IsNullOrEmpty(probe.Correction) ? Loc.T("wiz.place.nocorrection") : System.IO.Path.GetFileName(probe.Correction);
+            ShowCorr();
+            var browse = new Button { Content = Loc.T("wiz.place.browse") };
+            browse.Click += (_, _) =>
+            {
+                var d = new Microsoft.Win32.OpenFileDialog { Filter = "Correction (*.ccss;*.ccmx)|*.ccss;*.ccmx|*.*|*.*" };
+                if (d.ShowDialog(this) == true) { probe.Correction = d.FileName; ShowCorr(); }
+            };
+            var none = new Button { Content = Loc.T("wiz.place.none") };
+            none.Click += (_, _) => { probe.Correction = null; ShowCorr(); };
+            panel.Children.Add(corr);
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16), Children = { browse, none } });
+            ok.IsEnabled = tech.SelectedItem != null;
+            tech.SelectionChanged += (_, _) => { if (tech.SelectedItem is Choice c) { probe.Tech = c; ok.IsEnabled = true; } };
+        }
+        panel.Children.Add(buttons);
         // les styles (boutons…) viennent de la vue principale
         foreach (var k in themeSource.Resources.Keys) Resources[k] = themeSource.Resources[k];
         Content = panel;

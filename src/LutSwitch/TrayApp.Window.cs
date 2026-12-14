@@ -162,6 +162,22 @@ sealed partial class TrayApp : IAppHost
         }
     }
 
+    /// <summary>
+    /// Profil de l'écran pour « Affiner » : ecran.icm de la calibration en service (à côté de sa base ou de sa LUT),
+    /// sinon le profil déclaré dans la config s'il existe ; null sinon (jamais un fichier d'un autre PC).
+    /// </summary>
+    string? CurrentIcc(params string?[] files)
+    {
+        foreach (var f in files)
+        {
+            if (f == null) continue;
+            var icc = Path.Combine(Path.GetDirectoryName(f) ?? "", "ecran.icm");
+            if (File.Exists(icc)) return icc;
+        }
+        var cfg = string.IsNullOrWhiteSpace(_cfg.DisplayIcc) ? null : _cfg.InputPath(_cfg.DisplayIcc);
+        return cfg != null && File.Exists(cfg) ? cfg : null;
+    }
+
     ProfilingReuse.Found? IAppHost.PreviousMeasure(string? screen)
     {
         try
@@ -191,7 +207,7 @@ sealed partial class TrayApp : IAppHost
                 { BeforeMeasure = () => (probe as SpotreadSessionProbe)?.Release(), ScreenId = $"{d.DevicePath}|{d.FriendlyName}", ReuseTi3 = reuseTi3 };
             var wiz = new CalibrationWizard(new NvPipelineApplier(d, Log.Info), session, profiling, _cfg.Calibration);
             Log.Info($"Assistant : profil {def.Name}, écran {d.FriendlyName}, base de départ {assets.NvBase ?? "aucune"}");
-            return new WizardSetup(wiz, TargetOf(def), _cfg.OutputPath, _cfg.InputPath(_cfg.DisplayIcc), current, assets.FullLut, def) { Lease = lease };
+            return new WizardSetup(wiz, TargetOf(def), _cfg.OutputPath, CurrentIcc(assets.NvBase, assets.FullLut), current, assets.FullLut, def) { Lease = lease };
         }
         catch
         {
