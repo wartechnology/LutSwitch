@@ -74,6 +74,7 @@ public class Step6UiTests
     public Task<List<HealthItem>> CheckHealthAsync() => Task.FromResult(HealthItems);
     public Task<CalibrationRecord> RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
     public Task<CalibrationRecord> RefineBaseAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
+    public Task<ModeVerifyResult> VerifyModesAsync(string? profileId, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
     public void RestoreAll() => Calls.Add("restore");
         public void SaveSettings() => Calls.Add("save");
         public Task<string> ToggleHdrAsync() { Calls.Add("hdr"); return Task.FromResult("ok"); }

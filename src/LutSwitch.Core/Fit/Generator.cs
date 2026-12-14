@@ -35,6 +35,8 @@ public sealed class Generator
     {
         _s = s;
         _log = log;
+        if (!s.LegacyGeneration)
+            throw new InvalidOperationException("Ancienne génération non configurée (displayIcc et sdrReferenceCube dans lutswitch.json, fichiers dans inputs) : utilisez l'assistant « Calibrer mon écran ».");
         var iccPath = s.InputPath(s.DisplayIcc);
         _log($"Modèle écran : {iccPath}");
         _model = new IccDisplayModel(IccFile.Load(iccPath));

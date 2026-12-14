@@ -725,7 +725,8 @@ sealed partial class TrayApp : ApplicationContext
         m.Items.Add(games);
 
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(new ToolStripMenuItem(_busy ? "Opération en cours…" : "Générer les calibrations", null, (_, _) => Generate()) { Enabled = !_busy });
+        if (_cfg.LegacyGeneration)   // ancienne génération (LutSwitch 1) : seulement si ses fichiers sont configurés
+            m.Items.Add(new ToolStripMenuItem(_busy ? "Opération en cours…" : "Générer les calibrations", null, (_, _) => Generate()) { Enabled = !_busy });
         var report = Path.Combine(_cfg.OutputPath, "rapport.md");
         m.Items.Add(new ToolStripMenuItem("Ouvrir le rapport ΔE", null, (_, _) => Shell(report)) { Enabled = File.Exists(report) });
         m.Items.Add(new ToolStripMenuItem("Ouvrir le dossier des calibrations", null, (_, _) => Shell(_cfg.OutputPath)) { Enabled = Directory.Exists(_cfg.OutputPath) });

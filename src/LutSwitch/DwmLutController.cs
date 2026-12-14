@@ -39,12 +39,19 @@ sealed class DwmLutController
 
     public bool Exists => File.Exists(_settings().DwmLutPath);
 
+    /// <summary>Chemin de DwmLutGUI : celui de la config, sinon celui de l'instance lancée (config neuve : chemin vide).</summary>
+    string? ExePath()
+    {
+        var p = _settings().DwmLutPath;
+        return !string.IsNullOrWhiteSpace(p) && File.Exists(p) ? p : DetectPath();
+    }
+
     public async Task<bool> StopAsync()
     {
         if (!IsRunning()) return true;
         var s = _settings();
         Log.Info($"Coupure DwmLut : {s.StopArguments}");
-        if (!Launch(s.DwmLutPath, s.StopArguments)) return false;
+        if (ExePath() is not { } exe || !Launch(exe, s.StopArguments)) return false;
         if (await WaitAsync(() => !IsRunning(), s.TimeoutSeconds)) { Log.Info("DwmLut coupé."); return true; }
         Log.Error("DwmLut ne s'est pas fermé dans le délai (process laissé tel quel, pas de kill).");
         return false;
@@ -54,7 +61,7 @@ sealed class DwmLutController
     {
         var s = _settings();
         Log.Info($"Lancement DwmLut : {s.StartArguments}");
-        if (!Launch(s.DwmLutPath, s.StartArguments)) return false;
+        if (ExePath() is not { } exe || !Launch(exe, s.StartArguments)) return false;
         await Task.Delay(1500); // laisse une éventuelle instance relais transmettre ses arguments et se fermer
         if (await WaitAsync(IsRunning, s.TimeoutSeconds)) { Log.Info("DwmLut lancé."); return true; }
         Log.Error("DwmLut n'a pas démarré.");

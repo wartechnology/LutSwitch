@@ -70,13 +70,13 @@ public sealed class PatternWindow : IPatternDisplay, IDisposable
             if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("création de la fenêtre de mires impossible");
             var desc = new DXGI_SWAP_CHAIN_DESC
             {
-                BufferDesc = new DXGI_MODE_DESC { Width = (uint)_w, Height = (uint)_h, Format = _s.Bits >= 10 ? FMT_R10G10B10A2 : FMT_R8G8B8A8 },
+                BufferDesc = new DXGI_MODE_DESC { Width = (uint)_w, Height = (uint)_h, Format = _s.Bits >= 10 && !_s.Composed ? FMT_R10G10B10A2 : FMT_R8G8B8A8 },
                 SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
                 BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount = 2,
+                BufferCount = _s.Composed ? 1u : 2u,
                 OutputWindow = _hwnd,
                 Windowed = 1,
-                SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                SwapEffect = _s.Composed ? DXGI_SWAP_EFFECT_DISCARD : DXGI_SWAP_EFFECT_FLIP_DISCARD,
             };
             int hr = D3D11CreateDeviceAndSwapChain(IntPtr.Zero, 1 /*HARDWARE*/, IntPtr.Zero, 0, IntPtr.Zero, 0, 7, ref desc,
                 out _swap, out _device, out _, out _context);
@@ -130,7 +130,7 @@ public sealed class PatternWindow : IPatternDisplay, IDisposable
         Current = null;
     }
 
-    uint Pack(Vec3 c) => _s.Bits >= 10 ? Apl.Pack1010102(c) : Apl.Pack8888(c);
+    uint Pack(Vec3 c) => _s.Bits >= 10 && !_s.Composed ? Apl.Pack1010102(c) : Apl.Pack8888(c);
 
     unsafe void Upload()
     {
@@ -171,7 +171,7 @@ public sealed class PatternWindow : IPatternDisplay, IDisposable
     static readonly Guid IID_ID3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
     const uint WS_POPUP = 0x80000000, WS_VISIBLE = 0x10000000;
     const uint WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-    const uint FMT_R10G10B10A2 = 24, FMT_R8G8B8A8 = 28, DXGI_USAGE_RENDER_TARGET_OUTPUT = 0x20, DXGI_SWAP_EFFECT_FLIP_DISCARD = 4;
+    const uint FMT_R10G10B10A2 = 24, FMT_R8G8B8A8 = 28, DXGI_USAGE_RENDER_TARGET_OUTPUT = 0x20, DXGI_SWAP_EFFECT_FLIP_DISCARD = 4, DXGI_SWAP_EFFECT_DISCARD = 0;
 
     [StructLayout(LayoutKind.Sequential)] struct DXGI_RATIONAL { public uint Num, Den; }
     [StructLayout(LayoutKind.Sequential)] struct DXGI_MODE_DESC { public uint Width, Height; public DXGI_RATIONAL RefreshRate; public uint Format, ScanlineOrdering, Scaling; }

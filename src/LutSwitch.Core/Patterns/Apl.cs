@@ -37,6 +37,11 @@ public sealed record PatternSettings
     public double DarkLevel { get; init; } = 0.2;
     /// <summary>Profondeur de la mire (10 bits : R10G10B10A2).</summary>
     public int Bits { get; init; } = 10;
+    /// <summary>
+    /// Mire composée par DWM comme une fenêtre de bureau (modèle « blt », 8 bits, comme HCFR en GDI) au lieu d'un flip
+    /// plein écran : seul ce chemin passe par la LUT DWM du bureau (mode Hybride : résidu ; jeux en flip = base seule).
+    /// </summary>
+    public bool Composed { get; init; }
 }
 
 public static class Apl

@@ -35,7 +35,7 @@ public sealed class BaseRefineResult
         {
             sb.AppendLine().AppendLine("## Paliers de la base gardée\n\n| Code (8 bits) | % | Y visé | Y mesuré | Écart | Tolérance | xy |\n|---|---|---|---|---|---|---|");
             foreach (var s in Steps)
-                sb.AppendLine($"| {s.Code} | {s.Code / 2.55:0.0} | {s.Target:0.000} | {s.Y:0.000} | {(s.Y / s.Target - 1) * 100:+0.0;-0.0} % | ±{s.Tol * 100:0} % | {s.x:0.0000} ; {s.y:0.0000} |");
+                sb.AppendLine($"| {s.Code} | {s.Code / 2.55:0.0} | {s.Target:0.000} | {s.Y:0.000} | {(s.Y / s.Target - 1) * 100:+0.0;-0.0;0.0} % | ±{s.Tol * 100:0} % | {s.x:0.0000} ; {s.y:0.0000} |");
         }
         return sb.ToString();
     }
@@ -77,7 +77,7 @@ public sealed class BaseRefiner
     {
         _log = log ?? (_ => { });
         _target = target;
-        var levels = new GrayRefiner(model, target).Levels.Concat(ShadowLevels).Select(Code).Where(c => c > 0 && c < 255)
+        var levels = GrayRefiner.DefaultLevels.Concat(ShadowLevels).Select(Code).Where(c => c > 0 && c < 255)
             .Distinct().OrderBy(c => c).Select(c => c / 255.0).ToArray();
         // écarts possibles bien plus grands que sur la LUT (−60 % de luminance vu à 10 %) : bornes larges
         _analyser = new GrayRefiner(model, target) { RatioMin = 0.5, RatioMax = 2.0, Damping = 1, Levels = levels };
@@ -113,11 +113,23 @@ public sealed class BaseRefiner
     }
 
     /// <summary>Paliers hors tolérance (voir <see cref="StepTol"/>).</summary>
+    /// <remarks>Mêmes critères que la vérification par mode : luminance (±3 %, plus large vers le noir) et teinte séparément ;
+    /// paliers visés sous <see cref="MinStopNits"/> jamais comptés (même lus à 0 : bruit de sonde près du noir).</remarks>
     public List<int> OutOfTolerance(IReadOnlyList<Vec3> xyz)
     {
         var bad = new List<int>();
+        var white = xyz[^1];
+        var tw = Xy.FromXYZ(_target.WhiteUnit);
         for (int i = 0; i < Levels.Length; i++)
-            if (Step(xyz, i) is not { } s ? true : s.Target >= MinStopNits && s.Err > s.Tol) bad.Add(i);
+        {
+            double t = _target.Eotf(Levels[i]) * white.Y * _target.WhiteUnit.Y;
+            if (t < MinStopNits) continue;
+            var m = xyz[i];
+            if (m.Y <= 0) { bad.Add(i); continue; }
+            var q = Xy.FromXYZ(m);
+            double dxy = Math.Max(Math.Abs(q.x - tw.x), Math.Abs(q.y - tw.y));
+            if (Math.Abs(Math.Log(m.Y / t)) > ModeVerification.Tolerance(t) || dxy > ModeVerification.GrayXyTol * (t < 2 ? 2 : 1)) bad.Add(i);
+        }
         return bad;
     }
 
@@ -134,7 +146,7 @@ public sealed class BaseRefiner
         var cur = start;
         NvBase? best = null; double bestErr = double.MaxValue, bestMean = 0, bestMax = 0, prevErr = double.NaN;
         Vec3[]? bestXyz = null;
-        int prevBad = int.MaxValue;
+        int prevBad = int.MaxValue, bestBad = int.MaxValue;
         var hist = new List<GrayRefineIteration>();
         var errs = new List<double>();
         string stop = "", res0Note = "";
@@ -152,11 +164,12 @@ public sealed class BaseRefiner
             string decision;
             var bad = OutOfTolerance(xyz);
             if (bad.Count > 0) _log($"base GPU : paliers hors tolérance : {string.Join(", ", bad.Select(i => Code(Levels[i])))}");
-            if (err < bestErr - 1e-9) { best = cur; bestErr = err; bestMean = mean; bestMax = max; bestXyz = xyz; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
+            if (bad.Count < bestBad || (bad.Count == bestBad && err < bestErr - 1e-9))
+            { best = cur; bestErr = err; bestBad = bad.Count; bestMean = mean; bestMax = max; bestXyz = xyz; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
             else decision = "moins bonne : écartée";
             hist.Add(new GrayRefineIteration(it, mean, max, xyz[^1].Y, decision, wxy.x, wxy.y, wDe));
             errs.Add(err);
-            if (!double.IsNaN(prevErr) && err > prevErr + 0.01) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
+            if (!double.IsNaN(prevErr) && err > prevErr + 0.01 && bad.Count >= prevBad) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
             if (err < Good && bad.Count == 0) { stop = $"écart des gris < {Good * 100:0.#} % et chaque palier dans sa tolérance"; break; }
             // gain moyen faible : on continue tant que des paliers hors tolérance rentrent (ombres noyées dans la moyenne)
             if (!double.IsNaN(prevErr) && prevErr - err < MinGain && bad.Count >= prevBad) { stop = $"gain < {MinGain * 100:0.#} % (bruit de mesure)"; break; }

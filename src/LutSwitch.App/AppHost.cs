@@ -71,6 +71,12 @@ public interface IAppHost
     void WizardCommitted(WizardOutcome o);
 
     Task<VerifyResult> VerifyAsync(bool full, CancellationToken ct);
+    /// <summary>
+    /// Vérification finale de l'écran piloté dans chaque mode disponible pour le profil actif (Latence minimale, Hybride, DWM seul) :
+    /// même série de mires à travers le vrai chemin de chaque mode ; rapport unique. Le mode en service est remis à la fin.
+    /// </summary>
+    /// <param name="profileId">Profil SDR à vérifier ; null = profil actif.</param>
+    Task<ModeVerifyResult> VerifyModesAsync(string? profileId, IProgress<string> progress, CancellationToken ct);
     /// <summary>Affine à la sonde les gris de la LUT de cette calibration (et de sa base) ; renvoie la nouvelle calibration (non mise en service).</summary>
     Task<CalibrationRecord> RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct);
     /// <summary>Base GPU appliquée et mesurée à travers la carte ; regamma « carte » corrigée. Nouvelle calibration (même LUT).</summary>
@@ -94,3 +100,6 @@ public sealed class TExtension : MarkupExtension
     [ConstructorArgument("key")] public string Key { get; set; } = "";
     public override object ProvideValue(IServiceProvider serviceProvider) => Loc.T(Key);
 }
+
+/// <summary>Résultat de la vérification par mode : un contrôle par mode mesuré, rapport écrit.</summary>
+public sealed record ModeVerifyResult(IReadOnlyList<LutSwitch.Core.Measure.ModeCheck> Checks, string Report);

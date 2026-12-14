@@ -36,8 +36,10 @@ public sealed class GrayRefiner
     readonly ColorTarget _target;
     readonly Action<string> _log;
 
-    public double[] Levels { get; init; } = { 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95 };
-    public int MaxIterations { get; init; } = 4;
+    public static readonly double[] DefaultLevels = { 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95 };
+    /// <summary>Paliers mesurés : les niveaux standard + ceux des ombres (où l'écart moyen les noie).</summary>
+    public double[] Levels { get; init; } = DefaultLevels.Concat(BaseRefiner.ShadowLevels).Distinct().OrderBy(v => v).ToArray();
+    public int MaxIterations { get; init; } = 6;
     public double Damping { get; init; } = 0.8;
     public double MinGain { get; init; } = 0.03;
     /// <summary>Écart relatif de luminance en dessous duquel un palier n'est pas corrigé (bruit de sonde).</summary>
@@ -61,6 +63,7 @@ public sealed class GrayRefiner
     {
         var cur = start;
         CubeLut? best = null; double bestMean = double.MaxValue, bestMax = 0, prevMean = double.NaN;
+        int bestBad = int.MaxValue, prevBad = int.MaxValue;
         var hist = new List<GrayRefineIteration>();
         string stop = "";
         for (int it = 0; it <= MaxIterations; it++)
@@ -75,19 +78,37 @@ public sealed class GrayRefiner
             _log($"gris : itération {it} : ΔE00 {mean:0.00} / {max:0.00}, blanc {white.Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000}) ΔE {wDe:0.00}");
             bool whiteOk = ratios[^1] == Vec3.All(1);
             string decision;
-            if (mean < bestMean - 1e-9) { best = cur; bestMean = mean; bestMax = max; decision = "meilleure jusqu'ici"; }
+            // paliers hors tolérance de luminance (±3 %, plus large vers le noir) : le ΔE00 moyen pèse peu les ombres
+            int bad = OutOfTolerance(xyz);
+            if (bad > 0) _log($"gris : {bad} palier(s) hors tolérance de luminance");
+            if (bad < bestBad || (bad == bestBad && mean < bestMean - 1e-9)) { best = cur; bestMean = mean; bestMax = max; bestBad = bad; decision = "meilleure jusqu'ici"; }
             else decision = "moins bonne : écartée";
             hist.Add(new GrayRefineIteration(it, mean, max, white.Y, decision, wxy.x, wxy.y, wDe));
-            if (!double.IsNaN(prevMean) && mean > prevMean + MinGain) { stop = $"l'itération {it} dégrade les gris : meilleure itération conservée"; break; }
-            if (!double.IsNaN(prevMean) && Math.Abs(prevMean - mean) < MinGain && whiteOk) { stop = $"gain < {MinGain} (bruit de mesure) et blanc sur D65"; break; }
+            if (!double.IsNaN(prevMean) && mean > prevMean + MinGain && bad >= prevBad) { stop = $"l'itération {it} dégrade les gris : meilleure itération conservée"; break; }
+            if (!double.IsNaN(prevMean) && Math.Abs(prevMean - mean) < MinGain && whiteOk && (bad == 0 || bad >= prevBad))
+            { stop = bad == 0 ? $"gain < {MinGain} (bruit de mesure), chaque palier dans sa tolérance et blanc sur D65" : $"gain < {MinGain} et paliers hors tolérance stables (bruit de mesure)"; break; }
             if (ratios.All(r => r == Vec3.All(1))) { stop = "tous les paliers sont dans le bruit de mesure"; break; }
             if (it == MaxIterations) { stop = $"{MaxIterations} itérations atteintes"; break; }
-            prevMean = mean;
+            prevMean = mean; prevBad = bad;
             cur = Correct(lut, ratios);
         }
         var res = new GrayRefineResult { Lut = best!, GrayMean = bestMean, GrayMax = bestMax, StopReason = stop };
         res.History.AddRange(hist);
         return res;
+    }
+
+    /// <summary>Paliers (au-dessus de 0,3 cd/m²) dont la luminance sort de la tolérance de la vérification par mode.</summary>
+    public int OutOfTolerance(IReadOnlyList<Vec3> xyz)
+    {
+        var white = xyz[^1]; int n = 0;
+        for (int i = 0; i < Levels.Length; i++)
+        {
+            double t = _target.Eotf(Levels[i]) * white.Y * _target.WhiteUnit.Y;
+            if (t < LutSwitch.Core.Measure.ModeVerification.MinNits) continue;
+            var m = xyz[i];
+            if (m.Y <= 0 || Math.Abs(Math.Log(m.Y / t)) > LutSwitch.Core.Measure.ModeVerification.Tolerance(t)) n++;
+        }
+        return n;
     }
 
     internal (double Mean, double Max, Vec3[] Ratios, double WhiteDe) Analyse(IReadOnlyList<Vec3> signals, Vec3[] xyz, Vec3 white)

@@ -12,10 +12,18 @@ public sealed class Settings
     public string Display { get; set; } = "";
     public string InputsDir { get; set; } = "inputs";
     public string OutputDir { get; set; } = "profiles";
-    /// <summary>Profil DisplayCAL (XYZLUT) de l'écran en SDR : sert de modèle de mesure.</summary>
-    public string DisplayIcc { get; set; } = "ULTRAGEAR+ #1 2026-11-24 19-04 S XYZLUT+MTX.icm";
-    /// <summary>LUT DwmLut SDR de référence : donne le blanc et les gris des profils SDR.</summary>
-    public string SdrReferenceCube { get; set; } = "LG_Rec709_Puissance_g24_v1.cube";
+    /// <summary>
+    /// Ancienne génération (LutSwitch 1, « Générer les calibrations ») : profil DisplayCAL (XYZLUT) de l'écran, dans inputs.
+    /// Vide par défaut : l'assistant mesure son propre profil (ecran.icm) et n'en a pas besoin.
+    /// </summary>
+    public string DisplayIcc { get; set; } = "";
+    /// <summary>Ancienne génération : LUT DwmLut SDR de référence (blanc et gris). Vide par défaut.</summary>
+    public string SdrReferenceCube { get; set; } = "";
+    /// <summary>Vrai si l'ancienne génération est configurée (ses deux fichiers existent dans inputs).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LegacyGeneration =>
+        !string.IsNullOrWhiteSpace(DisplayIcc) && File.Exists(InputPath(DisplayIcc)) &&
+        !string.IsNullOrWhiteSpace(SdrReferenceCube) && File.Exists(InputPath(SdrReferenceCube));
     /// <summary>Profil choisi (id), réappliqué au démarrage. Null = aucune correction.</summary>
     public string? ActiveProfile { get; set; }
     /// <summary>Dernier profil SDR utilisé : repris au retour du HDR.</summary>
@@ -193,6 +201,10 @@ public sealed class CalibrationSettings
     public int Readings { get; set; } = 3;
     /// <summary>Lectures sur les mires sombres (&lt; 20 %) ; 0 = comme Readings.</summary>
     public int DarkReadings { get; set; } = 6;
+    /// <summary>Fin de l'assistant : vérification dans chaque mode, et correction automatique (gris / blanc) si un mode sort de la tolérance.</summary>
+    public bool FinalModeCheck { get; set; } = true;
+    /// <summary>Vérifier tous les modes disponibles (Latence, Hybride, DWM seul) ; faux = seulement le mode en service.</summary>
+    public bool VerifyAllModes { get; set; } = true;
     public double WindowPercent { get; set; } = 10;
     /// <summary>Fond des mires : « black » (défaut, pas d'ABL sur OLED), « apl » (APL constant), « gray:0.1 ».</summary>
     public string Background { get; set; } = "black";
@@ -324,7 +336,7 @@ public sealed class ProfileDef
 
     public static List<ProfileDef> Defaults() => new()
     {
-        new() { Id = "sdr709-24", Name = "SDR Rec709 g2.4", Primaries = "rec709", Gamma = 2.4, ReferenceCube = "LG_Rec709_Puissance_g24_v1.cube", ShadowToe = 32, Hotkey = "Ctrl+Alt+1" },
+        new() { Id = "sdr709-24", Name = "SDR Rec709 g2.4", Primaries = "rec709", Gamma = 2.4, ShadowToe = 32, Hotkey = "Ctrl+Alt+1" },
         new() { Id = "sdr709-26", Name = "SDR Rec709 g2.6", Primaries = "rec709", Gamma = 2.6, ShadowToe = 32, Hotkey = "Ctrl+Alt+2" },
         new() { Id = "sdrP3-24", Name = "SDR P3 g2.4", Primaries = "native", Gamma = 2.4, ShadowToe = 32, Hotkey = "Ctrl+Alt+3" },
         new() { Id = "sdrP3-26", Name = "SDR P3 g2.6", Primaries = "native", Gamma = 2.6, ShadowToe = 32, Hotkey = "Ctrl+Alt+4" },

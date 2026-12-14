@@ -63,6 +63,8 @@ public sealed class SimulatedDisplay : IProbe, IPatternDisplay
     public double NoiseXy { get; set; }
     /// <summary>Transformation supplémentaire du signal envoyé à l'écran (ex. sensibilité réelle ≠ modèle près du blanc).</summary>
     public Func<Vec3, Vec3>? Distort { get; set; }
+    /// <summary>Pipeline de carte différent de la simulation (ex. regamma ignorée) : (base, codes 8 bits) → signal. Null = simulation exacte.</summary>
+    public Func<NvBase, int, int, int, Vec3>? Card { get; set; }
     public Patch? Current { get; private set; }
     public int Bits { get; set; } = 10;
     public string Name => "Écran simulé";
@@ -86,6 +88,7 @@ public sealed class SimulatedDisplay : IProbe, IPatternDisplay
         int r = p.Code(0, Bits), g = p.Code(1, Bits), b = p.Code(2, Bits);
         Vec3 s;
         if (Base == null) s = new Vec3(r, g, b) / max;
+        else if (Card != null) s = Card(Base, p.Code(0, 8), p.Code(1, 8), p.Code(2, 8));
         else if (Bits == 10) s = Base.Simulate10(r, g, b);
         else if (Bits == 8) s = Base.Simulate8(r, g, b);
         else s = Base.Simulate(new Vec3(r, g, b) / max);

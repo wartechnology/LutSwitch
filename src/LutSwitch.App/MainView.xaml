@@ -713,6 +713,14 @@
                   </CheckBox>
                   <CheckBox Margin="26,2,0,6" IsChecked="{Binding ReuseMeasure}" Content="{Binding PreviousMeasureLabel}"
                             Visibility="{Binding HasPreviousMeasure, Converter={StaticResource Vis}}" IsEnabled="{Binding PathFull}" />
+                  <CheckBox Margin="0,6,0,2" IsChecked="{Binding FinalModeCheck}">
+                    <StackPanel>
+                      <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.finalcheck}" />
+                      <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.finalcheck.hint}" Margin="0" />
+                    </StackPanel>
+                  </CheckBox>
+                  <CheckBox Margin="26,2,0,6" IsChecked="{Binding VerifyAllModes}" Content="{l:T wiz.allmodes}"
+                            Visibility="{Binding FinalModeCheck, Converter={StaticResource Vis}}" />
                   <RadioButton GroupName="path" IsChecked="{Binding PathFiles}" Margin="0,4" Visibility="{Binding CanFiles, Converter={StaticResource Vis}}">
                     <StackPanel>
                       <TextBlock Foreground="{DynamicResource Text}" Text="{l:T wiz.files}" FontWeight="SemiBold" />
@@ -811,6 +819,7 @@
               <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
                 <Button Content="{Binding VerifyQuickLabel}" Command="{Binding VerifyQuickCommand}" Style="{StaticResource Primary}" />
                 <Button Content="{Binding VerifyFullLabel}" Command="{Binding VerifyFullCommand}" />
+                <Button Content="{l:T verify.modes}" Command="{Binding VerifyModesCommand}" ToolTip="{l:T verify.modes.hint}" />
                 <Button Content="{l:T home.openReport}" Command="{Binding OpenVerifyReportCommand}" />
               </StackPanel>
               <ProgressBar Height="8" IsIndeterminate="True" Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" Margin="0,0,0,6" />

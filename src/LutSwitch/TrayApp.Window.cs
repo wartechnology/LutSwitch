@@ -175,8 +175,7 @@ sealed partial class TrayApp : IAppHost
             var icc = Path.Combine(Path.GetDirectoryName(f) ?? "", "ecran.icm");
             if (File.Exists(icc)) return icc;
         }
-        var cfg = string.IsNullOrWhiteSpace(_cfg.DisplayIcc) ? null : _cfg.InputPath(_cfg.DisplayIcc);
-        return cfg != null && File.Exists(cfg) ? cfg : null;
+        return _cfg.LegacyGeneration ? _cfg.InputPath(_cfg.DisplayIcc) : null;
     }
 
     ProfilingReuse.Found? IAppHost.PreviousMeasure(string? screen)
@@ -206,9 +205,12 @@ sealed partial class TrayApp : IAppHost
             var session = new MeasureSession(win, probe, PatternOpts());
             var profiling = new ArgyllProfilingBackend(bin, ProbeOpts(), ArgyllDisplays.Resolve(bin, d.GdiName), _cfg.Calibration.ProfilingPatches, Log.Info)
                 { BeforeMeasure = () => (probe as SpotreadSessionProbe)?.Release(), ScreenId = $"{d.DevicePath}|{d.FriendlyName}", ReuseTi3 = reuseTi3 };
-            var wiz = new CalibrationWizard(new NvPipelineApplier(d, Log.Info), session, profiling, _cfg.Calibration);
-            Log.Info($"Assistant : profil {def.Name}, écran {d.FriendlyName}, base de départ {assets.NvBase ?? "aucune"}");
-            return new WizardSetup(wiz, TargetOf(def), _cfg.OutputPath, CurrentIcc(assets.NvBase, assets.FullLut), current, assets.FullLut, def) { Lease = lease };
+            // écran piloté hors NVIDIA (AMD, Intel, portable Optimus) : profil + LUT DWM seulement, comme pour un autre écran
+            bool nv = NvPipeline.IsNvidia(d);
+            IBaseApplier applier = nv ? new NvPipelineApplier(d, Log.Info) : new NoBaseApplier();
+            var wiz = new CalibrationWizard(applier, session, profiling, _cfg.Calibration, nv ? null : new WizardTuning { SkipLoop = true });
+            Log.Info($"Assistant : profil {def.Name}, écran {d.FriendlyName}{(nv ? "" : " (hors NVIDIA : LUT DWM seulement)")}, base de départ {assets.NvBase ?? "aucune"}");
+            return new WizardSetup(wiz, TargetOf(def), _cfg.OutputPath, CurrentIcc(assets.NvBase, assets.FullLut), nv ? current : null, assets.FullLut, def) { Lease = lease, Nvidia = nv };
         }
         catch
         {
@@ -263,6 +265,107 @@ sealed partial class TrayApp : IAppHost
         SaveConfig();
     }
 
+    /// <summary>Modes vérifiables pour un profil : Latence (base GPU), Hybride (base + résidu), DWM seul (LUT complète).</summary>
+    List<AppMode> VerifiableModes(DisplayInfo d, ProfileAssets a)
+    {
+        bool nv = NvPipeline.IsNvidia(d);
+        var all = new List<AppMode>();
+        if (nv && a.NvBase != null) all.Add(AppMode.LatencyMin);
+        if (nv && a.NvBase != null && a.ResidualLut != null) all.Add(AppMode.Hybrid);
+        if (a.FullLut != null) all.Add(AppMode.DwmOnly);
+        if (_cfg.Calibration.VerifyAllModes) return all;
+        // seulement le mode en service (Règles par jeu = Hybride sur le bureau)
+        var cur = V2Mode is AppMode.PerGameRules ? AppMode.Hybrid : V2Mode;
+        return all.Where(m => m == cur).ToList();
+    }
+
+    async Task<ModeVerifyResult> IAppHost.VerifyModesAsync(string? profileId, IProgress<string> progress, CancellationToken ct)
+    {
+        var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
+        var def = Def(profileId) is { IsHdr: false } chosen ? chosen : ActiveSdrProfile();
+        var target = TargetOf(def);
+        var piloted = Display() ?? throw new InvalidOperationException($"écran « {_cfg.Display} » introuvable");
+        var assets = await Task.Run(() => ProfileResolver.Resolve(_cfg, def));   // résidu éventuellement recalculé : hors du fil de l'interface
+        if (V2Mode == null) throw new InvalidOperationException(Loc.T("verify.modes.v1"));
+        var modes = VerifiableModes(piloted, assets);
+        if (modes.Count == 0) throw new InvalidOperationException(Loc.T(V2Mode == AppMode.None && !_cfg.Calibration.VerifyAllModes ? "verify.modes.nonemode" : "verify.modes.none"));
+        // DwmLutGUI en service (autres écrans) : jamais coupé pour une vérification ; les modes DWM sont alors sautés
+        var skipped = new List<string>();
+        if (DwmLutController.IsRunning() && modes.Any(m => m != AppMode.LatencyMin))
+        {
+            skipped.AddRange(modes.Where(m => m != AppMode.LatencyMin).Select(Loc.ModeName));
+            modes = modes.Where(m => m == AppMode.LatencyMin).ToList();
+            if (modes.Count == 0) throw new InvalidOperationException(Loc.T("verify.modes.dwmlutgui"));
+        }
+        var checks = new List<ModeCheck>();
+        var (d, win, lease) = await AcquireMeasurementAsync(neutralize: true);
+        var probe = ProbeOpts().CreateProbe(bin);
+        PatternWindow? desk = null;
+        using (lease)
+        using (probe as IDisposable)
+        {
+            try
+            {
+                var flip = new MeasureSession(win, probe, PatternOpts());
+                foreach (var m in modes)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var name = Loc.ModeName(m);
+                    progress.Report(Loc.F("verify.modes.progress", name));
+                    try
+                    {
+                        var (plan, tgt) = BuildV2Plan(d, m, false, def);
+                        // composition forcée pendant la mesure : la mire passe par la LUT DWM comme toute fenêtre de bureau
+                        // (en Hybride, une fenêtre plein écran pourrait sinon passer en flip direct et ne voir que la base)
+                        if (plan.DwmLut != null) tgt = tgt with { ForceComposition = true };
+                        var ctl = Controller(d);
+                        if (plan.NvBase != null) _state.MarkTouched(d);
+                        await Task.Run(() => ctl.Apply(plan, tgt, LoadBase));
+                        if (plan.NvBase != null && ctl.LastCheck is { Ok: false } chk) throw new InvalidOperationException($"base GPU non appliquée ({chk.Detail})");
+                        await Task.Run(() => EnsureDither(d, plan.NvBase != null));
+                        MeasureSession session = flip;
+                        string? note = null;
+                        if (plan.DwmLut != null)
+                        {
+                            // chemin du bureau : fenêtre composée par DWM (modèle blt, 8 bits), comme HCFR en GDI
+                            win.Hide();
+                            desk ??= await PatternWindow.OpenAsync(d.GdiName, PatternOpts() with { Composed = true });
+                            session = new MeasureSession(desk, probe, PatternOpts());
+                            note = Loc.T("verify.modes.note.desk");
+                        }
+                        else if (desk != null) { desk.Dispose(); desk = null; }
+                        var set = await session.RunAsync(ModeVerification.Plan(), null, ct, "vérification " + name);
+                        var c = ModeVerification.Evaluate(m, name, set, target);
+                        c.Note = note ?? (m == AppMode.LatencyMin ? Loc.T("verify.modes.note.flip") : null);
+                        checks.Add(c);
+                        Log.Info($"Vérification {name} : {c.Verdict} (gris {c.Score.GrayStats}, couleurs {c.Score.PrimStats})");
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        // un mode en échec (moteur DWM refusé, base refusée…) n'empêche pas de vérifier les autres
+                        Log.Error($"Vérification {name} : {ex}");
+                        checks.Add(ModeCheck.Failed(m, name, ex.Message));
+                    }
+                }
+            }
+            finally { desk?.Dispose(); }
+        }
+        var report = Path.Combine(_cfg.OutputPath, $"verification-modes-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+        Directory.CreateDirectory(_cfg.OutputPath);
+        var head = $"Profil {def.Name}, écran {d.FriendlyName}\n\n" + (skipped.Count > 0 ? Loc.F("verify.modes.skipped", string.Join(", ", skipped)) + "\n\n" : "");
+        File.WriteAllText(report, head + ModeVerification.Markdown(checks));
+        var main = checks.Where(c => c.Error == null).FirstOrDefault(c => c.Mode == (V2Mode is AppMode.PerGameRules ? AppMode.Hybrid : V2Mode))
+                   ?? checks.FirstOrDefault(c => c.Error == null) ?? throw new InvalidOperationException(checks[0].Error);
+        _cfg.LastVerification = new LastVerification
+        {
+            Date = DateTime.Now, Profile = def.Name, Report = report,
+            GrayMean = main.Score.GrayStats.Mean, GrayMax = main.Score.GrayStats.Max, ColorMean = main.Score.PrimStats.Mean, ColorMax = main.Score.PrimStats.Max,
+        };
+        SaveConfig();
+        return new ModeVerifyResult(checks, report);
+    }
+
     async Task<VerifyResult> IAppHost.VerifyAsync(bool full, CancellationToken ct)
     {
         var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
@@ -311,7 +414,8 @@ sealed partial class TrayApp : IAppHost
                     ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
         var dir = Path.GetDirectoryName(lutPath)!;
         var icc = Path.Combine(dir, "ecran.icm");
-        if (!File.Exists(icc)) icc = _cfg.InputPath(_cfg.DisplayIcc);
+        // profil de la config seulement pour une ancienne calibration de l'écran piloté (jamais pour un autre écran)
+        if (!File.Exists(icc) && r.Screen == null && _cfg.LegacyGeneration) icc = _cfg.InputPath(_cfg.DisplayIcc);
         if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
         var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
@@ -407,7 +511,8 @@ sealed partial class TrayApp : IAppHost
                     ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
         var dir = Path.GetDirectoryName(basePath)!;
         var icc = Path.Combine(dir, "ecran.icm");
-        if (!File.Exists(icc)) icc = _cfg.InputPath(_cfg.DisplayIcc);
+        // profil de la config seulement pour une ancienne calibration de l'écran piloté (jamais pour un autre écran)
+        if (!File.Exists(icc) && r.Screen == null && _cfg.LegacyGeneration) icc = _cfg.InputPath(_cfg.DisplayIcc);
         if (!File.Exists(icc)) throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
         var def = _cfg.Profiles.FirstOrDefault(p => p.Id == r.ProfileId) ?? ActiveSdrProfile();
@@ -433,7 +538,7 @@ sealed partial class TrayApp : IAppHost
         return new CalibrationRecord
         {
             Screen = r.Screen, ProfileId = r.ProfileId, Source = "sonde-base", Name = Loc.F("cal.base.name", res.History[0].GrayMean, res.GrayMean),
-            NvBase = baseOut, Lut3D = r.Lut3D, ResidualLut = r.ResidualLut, Report = report, GrayMean = res.GrayMean, GrayMax = res.GrayMax,
+            NvBase = baseOut, Lut3D = r.Lut3D, ResidualLut = null /* résidu recalculé pour la nouvelle base (l'ancien correspond à l'ancienne) */, Report = report, GrayMean = res.GrayMean, GrayMax = res.GrayMax,
             ColorMean = r.ColorMean, ColorMax = r.ColorMax,
         };
     }

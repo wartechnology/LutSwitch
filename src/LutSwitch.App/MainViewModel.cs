@@ -245,6 +245,7 @@ public sealed class MainViewModel : Observable
 
         VerifyQuickCommand = new Command(_ => VerifyAsync(false), () => !VerifyBusy);
         VerifyFullCommand = new Command(_ => VerifyAsync(true), () => !VerifyBusy);
+        VerifyModesCommand = new Command(_ => VerifyModesAsync(), () => !VerifyBusy);
         OpenVerifyReportCommand = new Command(() => { if (VerifyReport != null) Host.Open(VerifyReport); }, () => VerifyReport != null);
 
         SdrProfileChoices = new[] { new Choice("", Loc.T("games.profile.keep")) }
@@ -677,6 +678,22 @@ public sealed class MainViewModel : Observable
                 await CommitScreenAsync(screen, _setup, Outcome);
                 return;
             }
+            if (!_setup.Nvidia)
+            {
+                // écran piloté hors NVIDIA : LUT 3D seulement (pas de base GPU), mode DWM seul
+                CalibrationHistory.Keep(Host.Settings, _setup.Profile);
+                Outcome.BaseFile = null; Outcome.Residual = null;
+                _setup.Profile.NvBase = null; _setup.Profile.ResidualLut = null;   // aucune base GPU possible sur cet écran
+                CalibrationWizard.Commit(Host.Settings, _setup.Profile, Outcome);
+                RecordCalibration(null, _setup.Profile.Id, "assistant", null, Outcome.Lut, null, Outcome.Report, null);
+                if (AppModes.Parse(Host.Settings.Mode) is not AppMode.DwmOnly) Host.Settings.Mode = AppModes.Key(AppMode.DwmOnly);
+                Host.SaveSettings();
+                Host.WizardCommitted(Outcome);
+                Applied = true;
+                ApplyMessage = Loc.F("wiz.screen.lutdone", System.IO.Path.GetFileName(Outcome.Lut ?? "—"));
+                RefreshStatus();
+                return;
+            }
             var v = await _setup.Wizard.ApplyAndVerifyAsync(Outcome, _setup.Target, _setup.CurrentBase, null, _cts.Token);
             CalibrationHistory.Keep(Host.Settings, _setup.Profile);
             CalibrationWizard.Commit(Host.Settings, _setup.Profile, Outcome);
@@ -686,6 +703,17 @@ public sealed class MainViewModel : Observable
             Applied = true;
             ApplyMessage = Loc.F("wiz.apply.done", v.Score.GrayStats, v.Score.PrimStats);
             RefreshStatus();
+            if (Host.Settings.Calibration.FinalModeCheck)
+            {
+                // vérification finale dans chaque mode (la sonde de l'assistant est rendue d'abord : la vérification prend la main)
+                var pid = _setup.Profile.Id;
+                ReleaseSetup();
+                var done = ApplyMessage;
+                var prog = new Progress<string>(m => _ui(() => ApplyMessage = done + "\n" + m));
+                VerifyBusy = true;                                // boutons « Vérifier » bloqués pendant ce temps
+                try { ApplyMessage = done + "\n" + await FinalCheckAsync(pid, prog, _cts.Token); }
+                finally { VerifyBusy = false; }
+            }
         }
         catch (OperationCanceledException) { ApplyMessage = Loc.T("wiz.cancelled"); }
         catch (Exception ex) { ApplyMessage = ex.Message; }
@@ -1009,14 +1037,96 @@ public sealed class MainViewModel : Observable
     // ───────────────────────────── vérifier
     public Command VerifyQuickCommand { get; }
     public Command VerifyFullCommand { get; }
+    public Command VerifyModesCommand { get; }
     public Command OpenVerifyReportCommand { get; }
     public string VerifyQuickLabel => Loc.F("verify.quick", WizardAdvice.Minutes(WizardAdvice.PerPatch(Host.Settings.Calibration) * MeasurementPlans.QuickVerify().Count));
     public string VerifyFullLabel => Loc.F("verify.full", WizardAdvice.Minutes(WizardAdvice.PerPatch(Host.Settings.Calibration) * MeasurementPlans.FullVerify().Count));
     bool _verifyBusy;
     string _verifyMsg = "";
-    public bool VerifyBusy { get => _verifyBusy; set { if (Set(ref _verifyBusy, value)) { VerifyQuickCommand.Refresh(); VerifyFullCommand.Refresh(); } } }
+    public bool VerifyBusy { get => _verifyBusy; set { if (Set(ref _verifyBusy, value)) { VerifyQuickCommand.Refresh(); VerifyFullCommand.Refresh(); VerifyModesCommand.Refresh(); } } }
     public string VerifyMessage { get => _verifyMsg; set => Set(ref _verifyMsg, value); }
     public string? VerifyReport { get; private set; }
+
+    /// <summary>
+    /// Vérification dans chaque mode ; si des gris ou le blanc sortent de la tolérance (et que l'option est cochée) :
+    /// une correction automatique (gris de la LUT et base à travers la carte, ou base seule), mise en service, puis revérification.
+    /// </summary>
+    async Task<string> FinalCheckAsync(string? profileId, IProgress<string> prog, CancellationToken ct)
+    {
+        var res = await Host.VerifyModesAsync(profileId, prog, ct);
+        var lines = new List<string>();
+        var bad = res.Checks.Where(c => c.Correctable).ToList();
+        if (bad.Count > 0 && Host.Settings.Calibration.FinalModeCheck)
+        {
+            var pid = profileId ?? Host.Settings.ActiveProfile;
+            var rec = Host.Settings.Calibrations.FirstOrDefault(r => r.Screen == null && r.ProfileId == pid && CalibrationHistory.IsActive(Host.Settings, r));
+            if (rec != null)
+            {
+                // LUT en cause (Hybride / DWM seul) : gris de la LUT, base reprise et mesurée à travers la carte ; sinon base seule
+                bool lut = rec.Lut3D != null && bad.Any(c => c.Mode != AppMode.LatencyMin);
+                prog.Report(Loc.T(lut ? "verify.modes.fixlut" : "verify.modes.fixbase"));
+                var fixedRec = lut ? await Host.RefineGraysAsync(rec, prog, ct) : await Host.RefineBaseAsync(rec, prog, ct);
+                fixedRec = CalibrationHistory.Add(Host.Settings, fixedRec);
+                var active = Host.Settings.ActiveProfile;
+                CalibrationHistory.Use(Host.Settings, fixedRec);
+                Host.Settings.ActiveProfile = active;            // la correction ne change jamais le profil choisi
+                Host.SaveSettings();
+                Host.Reapply();
+                var after = await Host.VerifyModesAsync(profileId, prog, ct);
+                if (after.Checks.Sum(c => c.BadCount) < res.Checks.Sum(c => c.BadCount))
+                {
+                    res = after;
+                    lines.Add(Loc.F("verify.modes.fixed", fixedRec.Name ?? ""));
+                }
+                else
+                {
+                    // pas mieux : la calibration d'avant revient en service (la tentative reste dans la liste)
+                    CalibrationHistory.Use(Host.Settings, rec);
+                    Host.Settings.ActiveProfile = active;
+                    Host.SaveSettings();
+                    Host.Reapply();
+                    lines.Add(Loc.T("verify.modes.notbetter"));
+                }
+            }
+        }
+        lines.AddRange(res.Checks.Select(c => $"{(c.Ok ? "✔" : "✖")} {c.Name} : {c.Verdict} — " + Loc.F("verify.modes.line", c.Score.GrayStats, c.Score.PrimStats)));
+        if (res.Checks.Any(c => !c.Ok)) lines.Add(Loc.T("verify.modes.stillbad"));
+        VerifyReport = res.Report;
+        OpenVerifyReportCommand.Refresh();
+        RefreshCalibrations();
+        RefreshStatus();
+        return string.Join("\n", lines);
+    }
+
+    public async Task VerifyModesAsync()
+    {
+        if (ConfirmScreen != null)
+        {
+            string? piloted;
+            try { piloted = Host.Screens().FirstOrDefault(s => s.Piloted)?.Gdi; } catch { piloted = null; }
+            var gdi = ConfirmScreen(piloted);
+            if (gdi == null) { VerifyMessage = Loc.T("wiz.cancelled"); return; }
+            if (piloted != null && !gdi.Equals(piloted, StringComparison.OrdinalIgnoreCase)) { VerifyMessage = Loc.T("verify.otherscreen"); return; }
+        }
+        if (WizardBusy) return;
+        VerifyBusy = true; VerifyMessage = Loc.T("common.busy");
+        _cts = new CancellationTokenSource();
+        try { VerifyMessage = await FinalCheckAsync(null, new Progress<string>(m => _ui(() => VerifyMessage = m)), _cts.Token); }
+        catch (OperationCanceledException) { VerifyMessage = Loc.T("wiz.cancelled"); }
+        catch (Exception ex) { VerifyMessage = Loc.F("common.error", ex.Message); }
+        finally { VerifyBusy = false; }
+    }
+
+    public bool FinalModeCheck
+    {
+        get => Host.Settings.Calibration.FinalModeCheck;
+        set { if (Host.Settings.Calibration.FinalModeCheck == value) return; Host.Settings.Calibration.FinalModeCheck = value; Host.SaveSettings(); Raise(); }
+    }
+    public bool VerifyAllModes
+    {
+        get => Host.Settings.Calibration.VerifyAllModes;
+        set { if (Host.Settings.Calibration.VerifyAllModes == value) return; Host.Settings.Calibration.VerifyAllModes = value; Host.SaveSettings(); Raise(); }
+    }
 
     public async Task VerifyAsync(bool full)
     {
