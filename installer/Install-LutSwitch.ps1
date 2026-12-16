@@ -12,7 +12,7 @@ if (Get-Process LutSwitch -ErrorAction SilentlyContinue | Where-Object { $_.Path
     throw "LutSwitch est lancé depuis $Destination : quitte-le (menu du tray → Quitter) puis relance l'installation."
 }
 New-Item -ItemType Directory -Force $Destination | Out-Null
-foreach ($f in 'LutSwitch.exe', 'lutswitch_dwm.dll', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'Uninstall-LutSwitch.ps1') {
+foreach ($f in 'LutSwitch.exe', 'lutswitch_dwm.dll', 'README.md', 'README.fr.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'Uninstall-LutSwitch.ps1') {
     Copy-Item (Join-Path $src $f) $Destination -Force
 }
 # outils livrés (ArgyllCMS, PresentMon) : remplacés à chaque installation

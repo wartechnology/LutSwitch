@@ -70,7 +70,7 @@ public class Step6UiTests
         }
         public event Action? CancelRequested { add { } remove { } }
     public void Reapply() => Calls.Add("reapply");
-    public List<HealthItem> HealthItems { get; set; } = new() { new(HealthLevel.Ok, "Base GPU relue identique"), new(HealthLevel.Warn, "Calibration de 45 jours", "refine") };
+    public List<HealthItem> HealthItems { get; set; } = new() { new(HealthLevel.Ok, Loc.F("health.base.ok", 1.7e-8)), new(HealthLevel.Warn, Loc.F("health.old", 45), "refine") };
     public Task<List<HealthItem>> CheckHealthAsync() => Task.FromResult(HealthItems);
     public Task<CalibrationRecord> RefineGraysAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();
     public Task<CalibrationRecord> RefineBaseAsync(CalibrationRecord r, IProgress<string> progress, CancellationToken ct) => throw new NotSupportedException();

@@ -1258,8 +1258,19 @@ public sealed class MainViewModel : Observable
     public Choice Language
     {
         get => Languages.FirstOrDefault(l => l.Key == (Host.Settings.Language ?? "auto")) ?? Languages[0];
-        set { Host.Settings.Language = value.Key; Raise(); }
+        set
+        {
+            if (value == null || value.Key == (Host.Settings.Language ?? "auto")) return;
+            Host.Settings.Language = value.Key;
+            Host.SaveSettings();
+            Raise();
+            LanguageChanged?.Invoke();
+        }
     }
+    /// <summary>Langue changée : la fenêtre se reconstruit dans la nouvelle langue (sauf pendant une mesure).</summary>
+    public event Action? LanguageChanged;
+    /// <summary>Une mesure ou un calcul est en cours : la fenêtre ne doit pas être reconstruite.</summary>
+    public bool AnyBusy => WizardBusy || VerifyBusy || CalBusy || HdrBusy || Busy || HealthBusy;
     public string? ArgyllBinSetting { get => Cal.ArgyllBin; set { Cal.ArgyllBin = string.IsNullOrWhiteSpace(value) ? null : value.Trim('"', ' '); Raise(); Raise(nameof(ArgyllStatus)); Raise(nameof(ArgyllMissing)); } }
     // écran piloté : lissage des ombres (profil actif) et tramage, appliqués par le tray au tour suivant
     ProfileDef? ActiveSdrProfile => Host.Settings.Profiles.FirstOrDefault(p => p.Id == Host.Settings.ActiveProfile && !p.IsHdr);

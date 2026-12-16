@@ -10,7 +10,7 @@ $ver = ([xml](Get-Content src\LutSwitch\LutSwitch.csproj)).Project.PropertyGroup
 $stage = Join-Path $root "release\LutSwitch-$ver"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item dist\LutSwitch.exe, dist\lutswitch_dwm.dll, README.md, LICENSE, THIRD_PARTY_NOTICES.md, installer\Install-LutSwitch.ps1, installer\Uninstall-LutSwitch.ps1, "installer\Installer LutSwitch.cmd" $stage
+Copy-Item dist\LutSwitch.exe, dist\lutswitch_dwm.dll, README.md, README.fr.md, LICENSE, THIRD_PARTY_NOTICES.md, installer\Install-LutSwitch.ps1, installer\Uninstall-LutSwitch.ps1, "installer\Installer LutSwitch.cmd" $stage
 Copy-Item tools (Join-Path $stage "tools") -Recurse
 $zip = Join-Path $root "release\LutSwitch-$ver-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip }

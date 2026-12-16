@@ -12,7 +12,7 @@ Write-Host "Avant de continuer : as-tu fait « Tout restaurer… » dans LutSwit
 if ((Read-Host "Désinstaller LutSwitch de $Destination ? (o/N)") -notmatch '^[oOyY]') { return }
 schtasks /query /tn LutSwitch_Autostart *> $null; if ($LASTEXITCODE -eq 0) { schtasks /delete /tn LutSwitch_Autostart /f | Out-Null; "tâche de démarrage supprimée" }
 $lnk = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'LutSwitch.lnk'; if (Test-Path $lnk) { Remove-Item $lnk; "raccourci supprimé" }
-foreach ($f in 'LutSwitch.exe', 'lutswitch_dwm.dll', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'lutswitch.log') {
+foreach ($f in 'LutSwitch.exe', 'lutswitch_dwm.dll', 'README.md', 'README.fr.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'lutswitch.log') {
     $p = Join-Path $Destination $f; if (Test-Path $p) { Remove-Item $p -Force }
 }
 $keep = 'lutswitch.json', 'inputs', 'profiles', 'sauvegarde'
