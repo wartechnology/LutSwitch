@@ -194,6 +194,27 @@ sealed partial class TrayApp
         }
         if (DateTime.Now < _v2RetryAfter) return;
 
+        // HDR allumé hors LutSwitch (Win+Alt+B, Paramètres, jeu) alors que la base GPU était appliquée : le pilote la garde
+        // en HDR et refuse de la retirer (-104) → image et pic HDR faussés (pic plafonné). Seul remède : HDR éteint, base retirée, HDR rallumé.
+        if (_mode == ColorMode.Hdr && _cscActive)
+        {
+            if (!_cfg.Hdr.ClearStuckBase || _game != null)
+            {
+                WarnOnce("hdr-stuck", $"{d.FriendlyName} : la base GPU SDR est restée active en HDR (HDR allumé hors LutSwitch) : pic et couleurs HDR faussés. " +
+                    "Éteins puis rallume le HDR avec LutSwitch (raccourci du profil HDR), ou active « HDR : retirer la base restée active » dans Réglages.");
+                return;
+            }
+            if (DateTime.Now < _stuckRetryAfter) return;
+            _stuckRetryAfter = DateTime.Now.AddMinutes(2);
+            var err = await ClearStuckBaseAsync(d);
+            if (err != null) { WarnOnce("hdr-stuck-fail", $"{d.FriendlyName} : base GPU restée active en HDR, retrait impossible ({err}).", ToolTipIcon.Error); return; }
+            _warned.Remove("hdr-stuck-fail");
+            Notify($"{d.FriendlyName} : HDR allumé hors LutSwitch avec la base GPU active : HDR éteint, base retirée, HDR rallumé (rien n'est appliqué en HDR).");
+            _cscActive = false;
+            _mode = Displays.GetColorState(d).Mode;
+            _planSig = null;
+        }
+
         var ctl = Controller(d);
         var def = _mode == ColorMode.Hdr
             ? Def(_cfg.ActiveProfile)
@@ -241,6 +262,24 @@ sealed partial class TrayApp
             WarnOnce("v2-fail", $"Échec du mode {ModeName(mode)} : {ex.Message}\nNouvel essai dans 30 s.", ToolTipIcon.Error);
         }
     }
+
+    DateTime _stuckRetryAfter;
+
+    /// <summary>Base GPU coincée en HDR : HDR éteint, attente du SDR, base neutralisée (relue), HDR rallumé. null = réussi, sinon la raison.</summary>
+    Task<string?> ClearStuckBaseAsync(DisplayInfo d) => Task.Run(async () =>
+    {
+        Log.Info($"{d.FriendlyName} : base GPU restée active en HDR (HDR allumé hors LutSwitch) → HDR éteint, base retirée, HDR rallumé.");
+        Displays.SetAdvancedColor(d, false);
+        if (!await WaitModeAsync(d, ColorMode.Sdr)) return "le HDR ne s'est pas éteint";
+        string? err = null;
+        try { NvPipeline.Neutral(d, Log.Info); } catch (Exception ex) { err = ex.Message; }
+        if (err == null && BaseActive(d)) err = "la base est toujours active après la remise à neutre";
+        // HDR rallumé dans tous les cas : l'utilisateur l'avait allumé (sans base retirée, le pilote la regarderait en HDR, comme avant).
+        Displays.SetAdvancedColor(d, true);
+        if (!await WaitModeAsync(d, ColorMode.Hdr)) return err ?? "le HDR ne s'est pas rallumé";
+        Log.Info(err == null ? "  base retirée, HDR rallumé." : $"  échec : {err}");
+        return err;
+    });
 
     /// <summary>Plan LutSwitch 2 et LUT DWM visées pour un profil et un état HDR donnés.</summary>
     (EnginePlan Plan, ModePlanner.DwmState Target) BuildV2Plan(DisplayInfo d, AppMode mode, bool hdr, ProfileDef? def)

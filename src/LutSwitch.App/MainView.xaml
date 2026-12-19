@@ -1007,7 +1007,7 @@
                   <ColumnDefinition Width="260" /><ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
-                  <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                  <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Style="{StaticResource H1}" Text="{l:T adv.screen.title}" Grid.ColumnSpan="2" />
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="1" Text="{l:T adv.smooth}" Margin="0,9,12,0" TextWrapping="Wrap" />
@@ -1023,6 +1023,8 @@
                 <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Text="{l:T adv.screen.hint}" TextWrapping="Wrap" Margin="0,6,0,0" />
                 <CheckBox Grid.Row="4" Grid.ColumnSpan="2" Content="{l:T adv.hdrLut}" IsChecked="{Binding HdrDesktopLut}" Margin="0,10,0,0" />
                 <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Text="{l:T adv.hdrLut.hint}" Margin="26,4,0,0" />
+                <CheckBox Grid.Row="6" Grid.ColumnSpan="2" Content="{l:T adv.hdrStuck}" IsChecked="{Binding HdrClearStuckBase}" Margin="0,10,0,0" />
+                <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Text="{l:T adv.hdrStuck.hint}" Margin="26,4,0,0" />
               </Grid>
             </Border>
             <Border Style="{StaticResource Card}">

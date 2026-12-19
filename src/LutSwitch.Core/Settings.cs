@@ -135,6 +135,12 @@ public sealed class HdrSettings
     /// les jeux plein écran en flip natif n'y passent pas). Non = HDR sans correction, aucun moteur DWM pour l'écran piloté.
     /// </summary>
     public bool DesktopLut { get; set; } = true;
+    /// <summary>
+    /// HDR allumé hors LutSwitch (Win+Alt+B, Paramètres, jeu) alors que la base GPU SDR était appliquée : le pilote NVIDIA la garde
+    /// en HDR et refuse de la retirer (pic HDR plafonné, couleurs faussées). Oui = LutSwitch éteint le HDR, retire la base et rallume
+    /// le HDR automatiquement (hors jeu). Non = simple avertissement.
+    /// </summary>
+    public bool ClearStuckBase { get; set; } = true;
 }
 
 /// <summary>Tramage NVIDIA (repris de novideo_srgb) : state on|off|default, bits 6|8|10, mode SpatialDynamic|SpatialStatic|SpatialDynamic2x2|SpatialStatic2x2|Temporal.</summary>

@@ -1321,6 +1321,19 @@ public sealed class MainViewModel : Observable
         }
     }
 
+    public bool HdrClearStuckBase
+    {
+        get => Host.Settings.Hdr.ClearStuckBase;
+        set
+        {
+            if (value == Host.Settings.Hdr.ClearStuckBase) return;
+            Host.Settings.Hdr.ClearStuckBase = value;
+            Host.SaveSettings();
+            AdvancedMessage = Loc.T("adv.screen.saved");
+            Raise();
+        }
+    }
+
     public bool HdrDesktopLut
     {
         get => Host.Settings.Hdr.DesktopLut;
