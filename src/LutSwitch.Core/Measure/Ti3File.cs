@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using LutSwitch.Core.Color;
 
@@ -23,7 +24,7 @@ public sealed class Ti3File
     {
         var tables = Cgats.Parse(text);
         var t = tables.FirstOrDefault(x => x.Has("RGB_R") && x.Has("XYZ_X"))
-            ?? throw new InvalidDataException($"{name} : table RGB_XYZ introuvable");
+            ?? throw new InvalidDataException(Loc.Pick($"{name} : table RGB_XYZ introuvable", $"{name}: RGB_XYZ table not found"));
         var lum = t.Keyword("LUMINANCE_XYZ_CDM2");
         Vec3? white = null;
         if (lum != null)

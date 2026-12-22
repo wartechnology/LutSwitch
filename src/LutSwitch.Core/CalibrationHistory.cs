@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -120,7 +121,7 @@ public static class CalibrationHistory
     {
         if (r.Screen == null)
         {
-            var p = s.Profiles.FirstOrDefault(x => x.Id == r.ProfileId) ?? throw new InvalidOperationException("profil introuvable : " + r.ProfileId);
+            var p = s.Profiles.FirstOrDefault(x => x.Id == r.ProfileId) ?? throw new InvalidOperationException(Loc.Pick("profil introuvable : ", "profile not found: ") + r.ProfileId);
             Keep(s, p);
             p.NvBase = r.NvBase;
             p.Lut3D = r.Lut3D;
@@ -206,7 +207,7 @@ public static class CalibrationHistory
             double P(string x) => double.Parse(x.Replace(',', '.'), CultureInfo.InvariantCulture);
             return (P(m.Groups[1].Value), P(m.Groups[2].Value));
         }
-        if (Row(md, "Gris") is { } g) { r.GrayMean = g.Item1; r.GrayMax = g.Item2; }
+        if (Row(md, "(?:Gris|Greys)") is { } g) { r.GrayMean = g.Item1; r.GrayMax = g.Item2; }
         if (Row(md, @"Prim") is { } c) { r.ColorMean = c.Item1; r.ColorMax = c.Item2; }
     }
 }

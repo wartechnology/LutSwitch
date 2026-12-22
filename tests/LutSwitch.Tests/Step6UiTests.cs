@@ -68,7 +68,10 @@ public class Step6UiTests
             StatusChanged?.Invoke(this, EventArgs.Empty);
             return Task.CompletedTask;
         }
-        public event Action? CancelRequested { add { } remove { } }
+        public event Action? CancelRequested;
+        public void RequestCancel() => CancelRequested?.Invoke();
+        /// <summary>Remplace la vérification (mesure qui dure, pour tester progression et annulation).</summary>
+        public Func<IProgress<MeasureProgress>?, CancellationToken, Task<VerifyResult>>? VerifyHook;
     public void Reapply() => Calls.Add("reapply");
     public List<HealthItem> HealthItems { get; set; } = new() { new(HealthLevel.Ok, Loc.F("health.base.ok", 1.7e-8)), new(HealthLevel.Warn, Loc.F("health.old", 45), "refine") };
     public Task<List<HealthItem>> CheckHealthAsync() => Task.FromResult(HealthItems);
@@ -92,10 +95,11 @@ public class Step6UiTests
                 TestData.Path(TestData.Icc), Sim.Base, TestData.Path(TestData.RefCube), Settings.Profiles[0]) { Lease = new LeaseImpl(this) });
         }
         public void WizardCommitted(WizardOutcome o) => Calls.Add("committed");
-        public async Task<VerifyResult> VerifyAsync(bool full, CancellationToken ct)
+        public async Task<VerifyResult> VerifyAsync(bool full, IProgress<MeasureProgress>? progress, CancellationToken ct)
         {
+            if (VerifyHook != null) return await VerifyHook(progress, ct);
             var cal = new Calibrator(_nv, new MeasureSession(Sim, Sim, new PatternSettings { Settle = TimeSpan.Zero }));
-            return await cal.VerifyAsync(Sim.Base!, full ? MeasurementPlans.FullVerify() : MeasurementPlans.QuickVerify(), ColorTarget.Rec709G24, null, ct);
+            return await cal.VerifyAsync(Sim.Base!, full ? MeasurementPlans.FullVerify() : MeasurementPlans.QuickVerify(), ColorTarget.Rec709G24, null, ct, progress);
         }
         public Task<LatencyReport> LatencyTestAsync(GameEntry game, CancellationToken ct) =>
             Task.FromResult(new LatencyReport("4,5 ms moy., 1 % pires 6,1 ms", true, null));
@@ -175,6 +179,92 @@ public class Step6UiTests
         Assert.True(File.Exists(Path.Combine(dir, "fr-sombre-0-accueil.png")));
     }
 
+    [Theory]
+    [InlineData(false)]   // bouton Annuler
+    [InlineData(true)]    // Échap / menu du tray
+    public async Task Verification_progresse_et_s_annule(bool fromTray)
+    {
+        Loc.Set("fr");
+        var host = new FakeHost();
+        var vm = new MainViewModel(host);
+        var before = host.Settings.LastVerification;
+        var started = new TaskCompletionSource();
+        host.VerifyHook = async (p, ct) =>
+        {
+            p?.Report(new MeasureProgress(5, 20, new Patch("Gris 25%", Vec3.All(0.25), PatchKind.Gray), null, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)));
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("jamais atteint");
+        };
+        Assert.False(vm.CancelVerifyCommand.CanExecute(null));
+        var run = vm.VerifyAsync(false);
+        await started.Task;
+        for (int i = 0; i < 200 && !vm.VerifyMessage.Contains("5 / 20"); i++) await Task.Delay(10);
+        Assert.Equal(0.25, vm.VerifyFraction, 6);
+        Assert.Contains("5 / 20", vm.VerifyMessage);
+        // une seule mesure à la fois
+        Assert.False(vm.VerifyFullCommand.CanExecute(null));
+        Assert.False(vm.StartCommand.CanExecute(null));
+        await vm.StartWizardAsync();
+        Assert.Null(vm.Outcome);
+        Assert.Equal(Loc.T("measure.other"), vm.WizardMessage);
+
+        Assert.True(vm.CancelVerifyCommand.CanExecute(null));
+        if (fromTray) host.RequestCancel(); else vm.CancelVerifyCommand.Execute(null);
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Loc.T("verify.cancelled"), vm.VerifyMessage);
+        Assert.False(vm.VerifyBusy);
+        Assert.True(vm.VerifyFullCommand.CanExecute(null));
+        Assert.Same(before, host.Settings.LastVerification);
+    }
+
+    [Fact]
+    public void Titre_d_accueil_dit_seulement_ce_qui_est_mesure()
+    {
+        Loc.Set("fr");
+        var host = new FakeHost();
+        var s = host.Settings;
+        var def = s.Profiles[0];
+        s.ActiveProfile = def.Id;
+        var vm = new MainViewModel(host);
+        string H() { vm.RefreshStatus(); return vm.Headline; }
+        s.LastVerification = null;
+        Assert.Equal(Loc.T("home.headline.unverified"), H());
+        s.LastVerification = new LastVerification { Date = new DateTime(2026, 12, 9), Profile = def.Name };       // ancienne version : pas de verdict
+        Assert.Equal(Loc.F("home.headline.measured", new DateTime(2026, 12, 9)), H());
+        s.LastVerification = new LastVerification { Profile = def.Name, Signature = LastVerification.SignatureOf(AppMode.Hybrid, def), Conform = true, BadSteps = 0, WorstDeviation = 0.02, WorstLevel = 0.1 };
+        Assert.Equal(Loc.T("home.headline.ok"), H());
+        Assert.Contains("+2", vm.LastDeltaE);
+        s.LastVerification.Conform = false; s.LastVerification.BadSteps = 1; s.LastVerification.WorstDeviation = 0.19; s.LastVerification.WorstLevel = 0.05;
+        Assert.Equal(Loc.T("home.headline.out"), H());
+        Assert.Contains("+19 % à 5 %", vm.LastDeltaE);
+        // autre mode, autre base ou lissage : la mesure ne vaut plus
+        host.Status = host.Status with { Mode = AppMode.LatencyMin };
+        Assert.Equal(Loc.T("home.headline.unverified"), H());
+        host.Status = host.Status with { Mode = AppMode.PerGameRules };      // bureau = Hybride
+        Assert.Equal(Loc.T("home.headline.out"), H());
+        def.ShadowSmoothing = 2;
+        Assert.Equal(Loc.T("home.headline.unverified"), H());
+        host.Status = host.Status with { Hdr = true, Base = null, Dwm = null };
+        Assert.Equal(Loc.T("home.headline.hdr"), H());
+        host.Status = host.Status with { Dwm = "LUT HDR" };
+        Assert.Equal(Loc.T("home.headline.hdrLut"), H());
+        host.Status = host.Status with { Hdr = false, Mode = AppMode.None, Dwm = null };
+        Assert.Equal(Loc.T("home.headline.off"), H());
+        foreach (var p in s.Profiles) { p.NvBase = null; p.Lut3D = null; }
+        Assert.Equal(Loc.T("home.headline.none"), H());
+    }
+
+    [Fact]
+    public void Nombre_saisi_avec_virgule_ou_point()
+    {
+        var c = new FlexibleNumber();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        Assert.Equal(0.7, c.ConvertBack("0,7", typeof(double), null!, inv));
+        Assert.Equal(0.7, c.ConvertBack(" 0.7 ", typeof(double), null!, inv));
+        Assert.Equal(DependencyProperty.UnsetValue, c.ConvertBack("abc", typeof(double), null!, inv));
+    }
+
     [Fact]
     public void Base_non_appliquee_affichee_en_rouge()
     {
@@ -218,6 +308,7 @@ public class Step6UiTests
         await vm.VerifyAsync(false);
         _out.WriteLine(vm.VerifyMessage);
         Assert.StartsWith("Gris", vm.VerifyMessage);
+        Assert.Contains("Paliers de gris", vm.VerifyMessage);
 
         await ((Command)vm.Modes.First(m => m.Mode == AppMode.LatencyMin).Select).ExecuteAsync();
         Assert.Contains("mode LatencyMin", host.Calls);

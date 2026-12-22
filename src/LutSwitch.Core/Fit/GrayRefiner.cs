@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
 using LutSwitch.Core.Measure;
@@ -17,9 +18,9 @@ public sealed class GrayRefineResult
 
     public string Markdown()
     {
-        var sb = new System.Text.StringBuilder("# Affinage des gris de la LUT 3D (sonde)\n\n| Itération | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|\n");
+        var sb = new System.Text.StringBuilder(Loc.Pick("# Affinage des gris de la LUT 3D (sonde)\n\n| Itération | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|\n", "# Refining the greys of the 3D LUT (probe)\n\n| Iteration | Greys + white ΔE00 mean / max | White Y | White xy | White ΔE | Decision |\n|---|---|---|---|---|---|\n"));
         foreach (var h in History) sb.AppendLine($"| {h.Index} | {h.GrayMean:0.00} / {h.GrayMax:0.00} | {h.WhiteY:0.0} | {h.WhiteX:0.0000} ; {h.WhiteYxy:0.0000} | {h.WhiteDe:0.00} | {h.Decision} |");
-        sb.AppendLine().AppendLine("Arrêt : " + StopReason);
+        sb.AppendLine().AppendLine(Loc.Pick("Arrêt : ", "Stopped: ") + StopReason);
         return sb.ToString();
     }
 }
@@ -77,20 +78,20 @@ public sealed class GrayRefiner
             var white = xyz[^1];
             var (mean, max, ratios, wDe) = Analyse(signals, xyz, white);
             var wxy = Xy.FromXYZ(white);
-            _log($"gris : itération {it} : ΔE00 {mean:0.00} / {max:0.00}, blanc {white.Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000}) ΔE {wDe:0.00}");
+            _log(Loc.Pick($"gris : itération {it} : ΔE00 {mean:0.00} / {max:0.00}, blanc {white.Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000}) ΔE {wDe:0.00}", $"greys: iteration {it}: ΔE00 {mean:0.00} / {max:0.00}, white {white.Y:0.0} cd/m² xy ({wxy.x:0.0000}; {wxy.y:0.0000}) ΔE {wDe:0.00}"));
             bool whiteOk = ratios[^1] == Vec3.All(1);
             string decision;
             // paliers hors tolérance de luminance (±3 %, plus large vers le noir) : le ΔE00 moyen pèse peu les ombres
             int bad = OutOfTolerance(xyz);
-            if (bad > 0) _log($"gris : {bad} palier(s) hors tolérance de luminance");
-            if (bad < bestBad || (bad == bestBad && mean < bestMean - 1e-9)) { best = cur; bestMean = mean; bestMax = max; bestBad = bad; decision = "meilleure jusqu'ici"; }
-            else decision = "moins bonne : écartée";
+            if (bad > 0) _log(Loc.Pick($"gris : {bad} palier(s) hors tolérance de luminance", $"greys: {bad} step(s) out of luminance tolerance"));
+            if (bad < bestBad || (bad == bestBad && mean < bestMean - 1e-9)) { best = cur; bestMean = mean; bestMax = max; bestBad = bad; decision = Loc.Pick("meilleure jusqu'ici", "best so far"); }
+            else decision = Loc.Pick("moins bonne : écartée", "worse: discarded");
             hist.Add(new GrayRefineIteration(it, mean, max, white.Y, decision, wxy.x, wxy.y, wDe));
-            if (!double.IsNaN(prevMean) && mean > prevMean + MinGain && bad >= prevBad) { stop = $"l'itération {it} dégrade les gris : meilleure itération conservée"; break; }
+            if (!double.IsNaN(prevMean) && mean > prevMean + MinGain && bad >= prevBad) { stop = Loc.Pick($"l'itération {it} dégrade les gris : meilleure itération conservée", $"iteration {it} makes the greys worse: best iteration kept"); break; }
             if (!double.IsNaN(prevMean) && Math.Abs(prevMean - mean) < MinGain && whiteOk && (bad == 0 || bad >= prevBad))
-            { stop = bad == 0 ? $"gain < {MinGain} (bruit de mesure), chaque palier dans sa tolérance et blanc sur D65" : $"gain < {MinGain} et paliers hors tolérance stables (bruit de mesure)"; break; }
-            if (ratios.All(r => r == Vec3.All(1))) { stop = "tous les paliers sont dans le bruit de mesure"; break; }
-            if (it == MaxIterations) { stop = $"{MaxIterations} itérations atteintes"; break; }
+            { stop = bad == 0 ? Loc.Pick($"gain < {MinGain} (bruit de mesure), chaque palier dans sa tolérance et blanc sur D65", $"gain < {MinGain} (measurement noise), every step within tolerance and white on D65") : Loc.Pick($"gain < {MinGain} et paliers hors tolérance stables (bruit de mesure)", $"gain < {MinGain} and out-of-tolerance steps stable (measurement noise)"); break; }
+            if (ratios.All(r => r == Vec3.All(1))) { stop = Loc.Pick("tous les paliers sont dans le bruit de mesure", "every step is within measurement noise"); break; }
+            if (it == MaxIterations) { stop = Loc.Pick($"{MaxIterations} itérations atteintes", $"{MaxIterations} iterations reached"); break; }
             prevMean = mean; prevBad = bad;
             cur = Correct(lut, ratios);
         }
@@ -113,7 +114,7 @@ public sealed class GrayRefiner
         var sub = await measure(idx.Select(i => display[i]).ToList(), ct);
         var res = prevXyz.ToArray();
         for (int k = 0; k < idx.Count; k++) res[idx[k]] = sub[k];
-        log($"{idx.Count - 1} palier(s) modifié(s) remesuré(s) + blanc ; {keys.Count - idx.Count} repris tels quels");
+        log(Loc.Pick($"{idx.Count - 1} palier(s) modifié(s) remesuré(s) + blanc ; {keys.Count - idx.Count} repris tels quels", $"{idx.Count - 1} changed step(s) measured again + white; {keys.Count - idx.Count} kept as they are"));
         return res;
     }
 

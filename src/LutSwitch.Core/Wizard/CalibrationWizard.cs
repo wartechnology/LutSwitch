@@ -102,9 +102,9 @@ public sealed class ArgyllProfilingBackend : IProfilingBackend
         {
             _log($"mesures réutilisées : {ReuseTi3}");
             // visible dans la fenêtre : rien n'est mesuré ici, seul le calcul tourne (l'écran reste noir)
-            log?.Report($"aucune mesure : calcul du profil à partir des mesures du {File.GetLastWriteTime(ReuseTi3):g} (1 à 3 min)…");
+            log?.Report(Loc.Pick($"aucune mesure : calcul du profil à partir des mesures du {File.GetLastWriteTime(ReuseTi3):g} (1 à 3 min)…", $"nothing to measure: computing the profile from the measurements of {File.GetLastWriteTime(ReuseTi3):g} (1 to 3 min)…"));
             var icc = await new Lut3DBuilder(_bin, log: _log).ProfileAsync(ReuseTi3, workDir, "ecran", ct);
-            log?.Report("profil calculé ; LUT 3D et base GPU ensuite, puis affinage à la sonde (gris)");
+            log?.Report(Loc.Pick("profil calculé ; LUT 3D et base GPU ensuite, puis affinage à la sonde (gris)", "profile computed; 3D LUT and GPU base next, then grey refinement with the probe"));
             return icc;
         }
         var run = new ProfilingRun(_bin);
@@ -191,16 +191,16 @@ public sealed class CalibrationWizard
             NvBase start;
             if (path == WizardPath.Full)
             {
-                if (_profiling == null) throw new InvalidOperationException("profilage indisponible (ArgyllCMS introuvable)");
+                if (_profiling == null) throw new InvalidOperationException(Loc.Pick("profilage indisponible (ArgyllCMS introuvable)", "profiling not available (ArgyllCMS not found)"));
                 var n = _nv.Apply(null);
-                if (n.Active) throw new InvalidOperationException("impossible de neutraliser la base GPU : " + n.Detail);
-                P(_profiling is ArgyllProfilingBackend { ReuseTi3: not null } ? "calcul à partir des mesures existantes…" : "profilage de l'écran (mesure ~20 min)…", 0.05);
+                if (n.Active) throw new InvalidOperationException(Loc.Pick("impossible de neutraliser la base GPU : ", "could not remove the GPU base: ") + n.Detail);
+                P(_profiling is ArgyllProfilingBackend { ReuseTi3: not null } ? Loc.Pick("calcul à partir des mesures existantes…", "computing from existing measurements…") : Loc.Pick("profilage de l'écran (mesure ~20 min)…", "profiling the display (~20 min of measurement)…"), 0.05);
                 icc = await _profiling.MeasureAndProfileAsync(work, new Progress<string>(s => P(s)), ct);
-                P("LUT 3D…", 0.5);
+                P(Loc.Pick("LUT 3D…", "3D LUT…"), 0.5);
                 lut = await _profiling.LinkAsync(icc, work, target, _c.LutSize, ct);
                 var pcs = new PcsDisplayModel(new IccDisplayModel(IccFile.Load(icc)));
                 var cube = CubeLut.Load(lut);
-                P("optimisation de la base GPU…", 0.55);
+                P(Loc.Pick("optimisation de la base GPU…", "optimising the GPU base…"), 0.55);
                 var th = BaseParams.InitNovideo(pcs.Icc, target.Primaries, target.Gamma);
                 th = new BaseOptimizer(pcs, cube, _tune.Phase1).Optimize(th, ct);
                 // 2e phase (atteignabilité base + résidu) seulement si la base est voulue pour l'Hybride : elle élargit la matrice
@@ -212,13 +212,13 @@ public sealed class CalibrationWizard
             }
             else
             {
-                start = currentBase ?? throw new InvalidOperationException("aucune base GPU à affiner : lancez une calibration complète");
+                start = currentBase ?? throw new InvalidOperationException(Loc.Pick("aucune base GPU à affiner : lancez une calibration complète", "no GPU base to refine: run a full calibration"));
                 if (icc == null) throw new InvalidOperationException(LutSwitch.Core.Localization.Loc.T("wiz.refine.noicc"));
             }
             var iccModel = new IccDisplayModel(IccFile.Load(icc));
             var outcome = new WizardOutcome { WorkDir = work, Path = path, Icc = icc, Lut = lut, Base = start };
             CubeLut? lutCube = lut != null ? CubeLut.Load(lut) : null;
-            P("aperçu des gains…", 0.58);
+            P(Loc.Pick("aperçu des gains…", "previewing the gains…"), 0.58);
             outcome.Preview = Preview(iccModel, start, lutCube != null ? Residual.Compute(start, lutCube) : null, target);
 
             // Calibration complète : gris + blanc réglés à la sonde sur la LUT (comme l'étape dispcal de DisplayCAL),
@@ -227,8 +227,8 @@ public sealed class CalibrationWizard
             if (refine)
             {
                 var n = _nv.Apply(null);
-                if (n.Active) throw new InvalidOperationException("impossible de neutraliser la base GPU : " + n.Detail);
-                P("gris et blanc de la LUT 3D, à la sonde (2 à 4 passes de ≈ 2 min)…", 0.7);
+                if (n.Active) throw new InvalidOperationException(Loc.Pick("impossible de neutraliser la base GPU : ", "could not remove the GPU base: ") + n.Detail);
+                P(Loc.Pick("gris et blanc de la LUT 3D, à la sonde (2 à 4 passes de ≈ 2 min)…", "greys and white of the 3D LUT, with the probe (2 to 4 passes of ≈ 2 min)…"), 0.7);
                 var refiner = new GrayRefiner(iccModel, target, s => P(s));
                 var gr = await refiner.RunAsync(lutCube!, async (signals, c) =>
                 {
@@ -249,9 +249,9 @@ public sealed class CalibrationWizard
                     var probeBase = _nv.Apply(outcome.Base);
                     if (probeBase.Active)
                     {
-                        P("base GPU mesurée à travers la carte…", 0.85);
+                        P(Loc.Pick("base GPU mesurée à travers la carte…", "GPU base measured through the card…"), 0.85);
                         var br = await new BaseRefiner(iccModel, target, s => P(s)).RunAsync(outcome.Base,
-                            (b, c) => { var chk = _nv.Apply(b); if (!chk.Active) throw new InvalidOperationException("base GPU non appliquée : " + chk.Detail); return Task.CompletedTask; },
+                            (b, c) => { var chk = _nv.Apply(b); if (!chk.Active) throw new InvalidOperationException(Loc.Pick("base GPU non appliquée : ", "GPU base not applied: ") + chk.Detail); return Task.CompletedTask; },
                             async (signals, c) =>
                             {
                                 var plan = signals.Select((s, i) => new Patch($"gris {i}", s, i == signals.Count - 1 ? PatchKind.White : PatchKind.Other)).ToList();
@@ -268,9 +268,9 @@ public sealed class CalibrationWizard
             else if (!_tune.SkipLoop)
             {
                 var cal = new Calibrator(_nv, _session, s => P(s));
-                P("mesure native (étalon sonde ↔ modèle)…", 0.6);
+                P(Loc.Pick("mesure native (étalon sonde ↔ modèle)…", "native measurement (probe ↔ model reference)…"), 0.6);
                 var (mcal, prim, _) = await cal.MeasureNativeAsync(iccModel, null, ct);
-                P("boucle fermée gris / blanc…", 0.7);
+                P(Loc.Pick("boucle fermée gris / blanc…", "grey / white closed loop…"), 0.7);
                 var o = new ClosedLoopOptions { Damping = _c.Damping, Target = target };
                 outcome.Loop = await cal.LoopAsync(start, iccModel, mcal, prim, o, _c.MaxIterations, ct);
                 outcome.Base = outcome.Loop.Best;
@@ -302,14 +302,14 @@ public sealed class CalibrationWizard
     /// <summary>Applique la base retenue, relit le pilote, puis vérifie à la sonde (gris + couleurs) ; rapport dans le dossier de travail.</summary>
     public async Task<VerifyResult> ApplyAndVerifyAsync(WizardOutcome o, ColorTarget target, NvBase? previous, IProgress<WizardProgress>? progress = null, CancellationToken ct = default)
     {
-        progress?.Report(new WizardProgress(5, "application…"));
+        progress?.Report(new WizardProgress(5, Loc.Pick("application…", "applying…")));
         var chk = _nv.Apply(o.Base);
         if (!chk.Ok)
         {
             Restore(previous);
             throw new InvalidOperationException(Loc.F("wiz.apply.notapplied", chk.Detail));
         }
-        progress?.Report(new WizardProgress(5, "vérification…"));
+        progress?.Report(new WizardProgress(5, Loc.Pick("vérification…", "checking…")));
         try
         {
             var v = await new Calibrator(_nv, _session).VerifyAsync(o.Base, MeasurementPlans.QuickVerify(), target, null, ct);
@@ -349,12 +349,10 @@ public sealed class CalibrationWizard
         if (o.Residual != null) p.ResidualLut = o.Residual;
         CalibrationHistory.Activate(s, p, select: true);
         if (o.Verify is { } v)
-            s.LastVerification = new LastVerification
-            {
-                Date = DateTime.Now, Profile = p.Name, Report = o.Report,
-                GrayMean = v.Score.GrayStats.Mean, GrayMax = v.Score.GrayStats.Max,
-                ColorMean = v.Score.PrimStats.Mean, ColorMax = v.Score.PrimStats.Max,
-            };
+        {
+            s.LastVerification = LastVerification.Of(v.Score, ModeVerification.Steps(v.Score), Modes.AppMode.LatencyMin, p, o.Report);   // base seule mesurée
+            if (p.ShadowSmoothing != 0) s.LastVerification.Signature += "|base non lissée";   // le profil affiche une copie lissée, pas la base mesurée
+        }
     }
 }
 

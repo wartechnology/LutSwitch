@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core;
 
 namespace LutSwitch;
@@ -7,10 +8,11 @@ static class Program
     [STAThread]
     static void Main()
     {
+        Loc.Set("auto");   // avant la lecture de la configuration : langue de Windows
         using var mutex = new Mutex(true, @"Local\LutSwitch_SingleInstance", out bool first);
         if (!first)
         {
-            MessageBox.Show("LutSwitch est déjà lancé (icône dans la barre des tâches).", "LutSwitch",
+            MessageBox.Show(Loc.Pick("LutSwitch est déjà lancé (icône dans la barre des tâches).", "LutSwitch is already running (icon in the taskbar)."), "LutSwitch",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -23,11 +25,12 @@ static class Program
         try { cfg = Settings.LoadOrCreate(); }
         catch (Exception ex)
         {
-            MessageBox.Show($"Impossible de lire lutswitch.json :\n{ex.Message}", "LutSwitch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(Loc.Pick($"Impossible de lire lutswitch.json :\n{ex.Message}", $"Could not read lutswitch.json:\n{ex.Message}"), "LutSwitch", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
-        Core.Localization.Loc.Set(cfg.Language);
+        Loc.Set(cfg.Language);
+        Loc.ApplyCulture();
         Log.Info("=== LutSwitch démarré ===");
         Application.Run(new TrayApp(cfg));
         Log.Info("=== LutSwitch arrêté ===");

@@ -247,6 +247,29 @@ public sealed class LastVerification
     public double ColorMean { get; set; }
     public double ColorMax { get; set; }
     public string? Report { get; set; }
+    /// <summary>Correction mesurée (mode, profil, fichiers : <see cref="SignatureOf"/>) ; null = mesure d'une ancienne version.</summary>
+    public string? Signature { get; set; }
+    /// <summary>Paliers de gris hors tolérance et plus grand écart de luminance (0,19 = +19 %) avec son niveau (0..1).</summary>
+    public int? BadSteps { get; set; }
+    public double? WorstDeviation { get; set; }
+    public double? WorstLevel { get; set; }
+    /// <summary>Gris, blanc et couleurs dans les tolérances ; null = inconnu (ancienne version).</summary>
+    public bool? Conform { get; set; }
+
+    /// <summary>Ce qui change le résultat à l'écran : mode, profil, base, LUT, lissage. Règles par jeu = Hybride sur le bureau.</summary>
+    public static string SignatureOf(Modes.AppMode? mode, ProfileDef p) =>
+        string.Join("|", mode == null ? "v1" : Modes.AppModes.Key(mode == Modes.AppMode.PerGameRules ? Modes.AppMode.Hybrid : mode.Value), p.Id, p.NvBase, p.Lut3D, p.ShadowSmoothing);
+
+    public static LastVerification Of(Measure.ScoreResult s, IEnumerable<Measure.StepCheck> steps, Modes.AppMode? mode, ProfileDef p, string? report)
+    {
+        var sum = Measure.StepSummary.Of(steps);
+        return new LastVerification
+        {
+            Date = DateTime.Now, Profile = p.Name, Report = report, Signature = SignatureOf(mode, p),
+            GrayMean = s.GrayStats.Mean, GrayMax = s.GrayStats.Max, ColorMean = s.PrimStats.Mean, ColorMax = s.PrimStats.Max,
+            BadSteps = sum.Bad, WorstDeviation = sum.WorstDeviation, WorstLevel = sum.WorstLevel, Conform = Measure.ModeVerification.Conform(s, sum),
+        };
+    }
 }
 
 public sealed class GameModeSettings

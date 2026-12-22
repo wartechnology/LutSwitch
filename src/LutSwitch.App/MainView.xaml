@@ -5,6 +5,7 @@
              FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
   <UserControl.Resources>
     <BooleanToVisibilityConverter x:Key="Vis" />
+    <l:FlexibleNumber x:Key="Num" />
     <l:InverseBoolToVisibility x:Key="NotVis" />
     <!-- thème clair par défaut ; Theme.Apply remplace ces pinceaux (clair / sombre / comme Windows) -->
     <SolidColorBrush x:Key="Bg" Color="#F6F6F3" />
@@ -282,12 +283,16 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <StackPanel x:Name="Root" Orientation="Horizontal" Background="Transparent">
-              <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="{DynamicResource LineStrong}" Background="{DynamicResource Surface}" VerticalAlignment="Center">
+            <Grid x:Name="Root" Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="{DynamicResource LineStrong}" Background="{DynamicResource Surface}" VerticalAlignment="Top" Margin="0,1,0,0">
                 <Path x:Name="Mark" Data="M3,7.5 L6,10.5 L12,4" Stroke="{DynamicResource AccentText}" StrokeThickness="2" Visibility="Collapsed" />
               </Border>
-              <ContentPresenter x:Name="C" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
-            </StackPanel>
+              <ContentPresenter x:Name="C" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True">
+                <!-- un texte simple passe à la ligne au lieu d'être coupé -->
+                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ContentPresenter.Resources>
+              </ContentPresenter>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
                 <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}" />
@@ -407,7 +412,7 @@
       <TabItem Header="{l:T tab.home}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,4,12,12">
           <StackPanel>
-            <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Headline}" FontSize="28" FontWeight="Bold" Margin="0,4,0,2" />
+            <TextBlock Foreground="{DynamicResource Text}" Text="{Binding Headline}" FontSize="28" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,2" />
             <TextBlock Foreground="{DynamicResource Muted}" FontSize="14" TextWrapping="Wrap">
               <Run Text="{Binding DisplayName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ModeLine, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ProfileLine, Mode=OneWay}" />
             </TextBlock>
@@ -818,14 +823,19 @@
             <StackPanel>
               <TextBlock Style="{StaticResource H1}" Text="{l:T verify.title}" />
               <TextBlock Style="{StaticResource Body}" Text="{l:T verify.text}" />
-              <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+              <WrapPanel Margin="0,4,0,8">
                 <Button Content="{Binding VerifyQuickLabel}" Command="{Binding VerifyQuickCommand}" Style="{StaticResource Primary}" />
                 <Button Content="{Binding VerifyFullLabel}" Command="{Binding VerifyFullCommand}" />
                 <Button Content="{l:T verify.modes}" Command="{Binding VerifyModesCommand}" ToolTip="{l:T verify.modes.hint}" />
                 <Button Content="{l:T home.openReport}" Command="{Binding OpenVerifyReportCommand}" />
-              </StackPanel>
-              <ProgressBar Height="8" IsIndeterminate="True" Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" Margin="0,0,0,6" />
-              <TextBlock Style="{StaticResource Body}" Text="{Binding VerifyMessage}" FontWeight="SemiBold" />
+              </WrapPanel>
+              <ProgressBar Height="8" Minimum="0" Maximum="1" Value="{Binding VerifyFraction, Mode=OneWay}" IsIndeterminate="{Binding VerifyIndeterminate, Mode=OneWay}"
+                           Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" Margin="0,0,0,6" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="{l:T common.cancel}" Command="{Binding CancelVerifyCommand}" VerticalAlignment="Top" Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" />
+                <TextBlock Style="{StaticResource Body}" Text="{Binding VerifyMessage}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="{l:T verify.cancel.hint}" Visibility="{Binding VerifyBusy, Converter={StaticResource Vis}}" />
               <TextBlock Style="{StaticResource Hint}" Text="{l:T wiz.legend}" />
             </StackPanel>
           </Border>
@@ -958,7 +968,7 @@
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="2" Text="{l:T adv.damping}" Margin="0,9,12,0" TextWrapping="Wrap" />
                 <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,3,0,8">
-                  <TextBox Text="{Binding Cal.Damping}" Width="80" HorizontalAlignment="Left" />
+                  <TextBox Text="{Binding Cal.Damping, Converter={StaticResource Num}}" Width="80" HorizontalAlignment="Left" />
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.damping.hint}" Margin="0,4,0,0" />
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="3" Text="{l:T adv.iterations}" Margin="0,9,12,0" TextWrapping="Wrap" />
@@ -983,7 +993,7 @@
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="6" Text="{l:T adv.window}" Margin="0,9,12,0" TextWrapping="Wrap" />
                 <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,3,0,8">
-                  <TextBox Text="{Binding Cal.WindowPercent}" Width="80" HorizontalAlignment="Left" />
+                  <TextBox Text="{Binding Cal.WindowPercent, Converter={StaticResource Num}}" Width="80" HorizontalAlignment="Left" />
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T adv.window.hint}" Margin="0,4,0,0" />
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource Text}" Grid.Row="7" Text="{l:T adv.argyll}" Margin="0,9,12,0" TextWrapping="Wrap" />
@@ -1084,6 +1094,8 @@
       <!-- ═══════════════ AIDE ═══════════════ -->
       <TabItem Header="{l:T tab.help}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+          <StackPanel>
+          <TextBlock Style="{StaticResource Hint}" Text="{Binding VersionLine, Mode=OneWay}" Margin="4,0,0,8" />
           <ItemsControl ItemsSource="{Binding Help}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -1096,6 +1108,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          </StackPanel>
         </ScrollViewer>
       </TabItem>
     </TabControl>

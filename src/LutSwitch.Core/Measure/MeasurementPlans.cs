@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 
 namespace LutSwitch.Core.Measure;
@@ -28,6 +29,8 @@ public static class MeasurementPlans
         ("Jaune", new(1, 1, 0)), ("Cyan", new(0, 1, 1)), ("Magenta", new(1, 0, 1)),
     };
 
+    static readonly string[] ColorsEn = { "Red", "Green", "Blue", "Yellow", "Cyan", "Magenta" };
+
     /// <summary>Primaires et secondaires à plusieurs niveaux de signal (25/50/75/100 % par défaut).</summary>
     public static List<Patch> PrimariesSecondaries(params double[] levels)
     {
@@ -35,7 +38,7 @@ public static class MeasurementPlans
         var l = new List<Patch>();
         foreach (var lv in levels)
             for (int k = 0; k < Colors.Length; k++)
-                l.Add(new Patch($"{Colors[k].Name} {lv * 100:0}%", Colors[k].Rgb * lv, k < 3 ? PatchKind.Primary : PatchKind.Secondary, lv));
+                l.Add(new Patch($"{(Loc.Lang == "en" ? ColorsEn[k] : Colors[k].Name)} {lv * 100:0}%", Colors[k].Rgb * lv, k < 3 ? PatchKind.Primary : PatchKind.Secondary, lv));
         return l;
     }
 
@@ -73,7 +76,7 @@ public static class MeasurementPlans
     }
 
     public static string Label(Vec3 rgb) =>
-        rgb.X == rgb.Y && rgb.Y == rgb.Z ? $"Gris {rgb.X * 100:0.##}%" : $"RGB {rgb.X * 100:0.##} {rgb.Y * 100:0.##} {rgb.Z * 100:0.##}";
+        rgb.X == rgb.Y && rgb.Y == rgb.Z ? $"{Loc.Pick("Gris", "Grey")} {rgb.X * 100:0.##}%" : $"RGB {rgb.X * 100:0.##} {rgb.Y * 100:0.##} {rgb.Z * 100:0.##}";
 
     /// <summary>Lit les patchs d'un .ti1 / .ti2 (targen) : RGB en %.</summary>
     public static List<Patch> FromTi1(string path) => FromTi1Table(Cgats.Load(path).First(t => t.Has("RGB_R")));

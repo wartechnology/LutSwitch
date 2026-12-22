@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
@@ -9,7 +10,7 @@ public sealed record DwmStatus(string Version, bool ForceComposition, int LutCou
 {
 
     public override string ToString() =>
-        $"lutswitch_dwm {Version} : {LutCount} LUT, composition {(ForceComposition ? "FORCÉE" : "native (flips autorisés)")}, OverlayTestMode={OverlayTestMode}"
+        $"lutswitch_dwm {Version} : {LutCount} LUT, composition {(ForceComposition ? Loc.Pick("FORCÉE", "FORCED") : Loc.Pick("native (flips autorisés)", "native (flips allowed)"))}, OverlayTestMode={OverlayTestMode}"
         // 0/4 sur Windows 26H2 (dwmcore 26100.9278) : le hook COverlayContext suffit, jeu mesuré en Composed: Flip.
         + (FlipHooks >= 0 ? $", hooks de flip annexes={FlipHooks}/4" : "");
 }

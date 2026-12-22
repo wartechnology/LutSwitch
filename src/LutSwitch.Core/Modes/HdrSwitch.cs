@@ -1,3 +1,5 @@
+using LutSwitch.Core.Localization;
+
 namespace LutSwitch.Core.Modes;
 
 /// <summary>Accès à l'écran pour la bascule HDR (réel : Displays + NVAPI + moteur ; test : simulation).</summary>
@@ -26,14 +28,14 @@ public static class HdrSwitch
     {
         delay ??= Task.Delay;
         var steps = new List<string>();
-        if (t.IsHdr()) return new(true, true, "déjà en HDR", steps);
+        if (t.IsHdr()) return new(true, true, Loc.Pick("déjà en HDR", "already in HDR"), steps);
         t.ApplyPlan(hdr: true);                     // base neutre + DWM : LUT HDR (ou rien) — le SDR reste affiché un instant sans correction
         steps.Add("plan HDR appliqué en SDR (base neutralisée)");
         if (t.BaseActive())
         {
             t.ApplyPlan(hdr: false);
             steps.Add("base encore active : HDR NON allumé, plan SDR remis");
-            return new(false, false, "la base GPU n'a pas pu être neutralisée : HDR non activé (elle resterait bloquée en HDR)", steps);
+            return new(false, false, Loc.Pick("la base GPU n'a pas pu être neutralisée : HDR non activé (elle resterait bloquée en HDR)", "the GPU base could not be removed: HDR not turned on (the base would stay stuck in HDR)"), steps);
         }
         steps.Add("relecture : base neutre");
         t.SetHdr(true);
@@ -42,28 +44,28 @@ public static class HdrSwitch
         {
             t.ApplyPlan(hdr: false);
             steps.Add("HDR non activé (écran ou Windows) : plan SDR remis");
-            return new(false, false, "le HDR ne s'est pas activé (écran non compatible ou réglage Windows)", steps);
+            return new(false, false, Loc.Pick("le HDR ne s'est pas activé (écran non compatible ou réglage Windows)", "HDR did not turn on (display not compatible, or a Windows setting)"), steps);
         }
         t.ApplyPlan(hdr: true);                     // LUT HDR réinjectée une fois le mode réellement HDR (le moteur DWM choisit SDR/HDR selon l'état)
         steps.Add("plan HDR confirmé");
-        return new(true, true, "HDR activé, base GPU désactivée", steps);
+        return new(true, true, Loc.Pick("HDR activé, base GPU désactivée", "HDR on, GPU base off"), steps);
     }
 
     public static async Task<HdrSwitchResult> ToSdrAsync(IHdrSwitchTarget t, TimeSpan timeout, Func<TimeSpan, Task>? delay = null)
     {
         delay ??= Task.Delay;
         var steps = new List<string>();
-        if (!t.IsHdr()) { t.ApplyPlan(hdr: false); return new(true, false, "déjà en SDR", new[] { "plan SDR réappliqué" }); }
+        if (!t.IsHdr()) { t.ApplyPlan(hdr: false); return new(true, false, Loc.Pick("déjà en SDR", "already in SDR"), new[] { "plan SDR réappliqué" }); }
         t.SetHdr(false);
         steps.Add("HDR Windows éteint");
         if (!await WaitAsync(t, false, timeout, delay))
         {
             steps.Add("toujours en HDR : rien réappliqué");
-            return new(false, true, "le HDR ne s'est pas éteint", steps);
+            return new(false, true, Loc.Pick("le HDR ne s'est pas éteint", "HDR did not turn off"), steps);
         }
         t.ApplyPlan(hdr: false);
         steps.Add("plan SDR appliqué (base + résidu)");
-        return new(true, false, "SDR : base GPU réappliquée", steps);
+        return new(true, false, Loc.Pick("SDR : base GPU réappliquée", "SDR: GPU base applied again"), steps);
     }
 
     static async Task<bool> WaitAsync(IHdrSwitchTarget t, bool hdr, TimeSpan timeout, Func<TimeSpan, Task> delay)

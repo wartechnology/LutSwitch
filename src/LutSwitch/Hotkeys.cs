@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Runtime.InteropServices;
 
 namespace LutSwitch;
@@ -20,10 +21,10 @@ sealed class Hotkeys : NativeWindow, IDisposable
     public string? Register(string combo, Action action)
     {
         if (string.IsNullOrWhiteSpace(combo)) return null;
-        if (!TryParse(combo, out var mods, out var vk)) return $"raccourci invalide « {combo} »";
+        if (!TryParse(combo, out var mods, out var vk)) return Loc.Pick($"raccourci invalide « {combo} »", $"invalid hotkey “{combo}”");
         int id = _nextId++;
         if (!RegisterHotKey(Handle, id, mods | MOD_NOREPEAT, vk))
-            return $"raccourci « {combo} » déjà utilisé par une autre appli";
+            return Loc.Pick($"raccourci « {combo} » déjà utilisé par une autre appli", $"hotkey “{combo}” already used by another app");
         _actions[id] = action;
         return null;
     }

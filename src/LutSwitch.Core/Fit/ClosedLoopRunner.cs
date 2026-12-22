@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
 using LutSwitch.Core.Measure;
@@ -53,7 +54,7 @@ public sealed class ClosedLoopRunner
             ct.ThrowIfCancellationRequested();
             var set = await measure(cur, ct);
             var sc = Scoring.Score(set, _o.Target);
-            _log($"itération {it} : gris {sc.GrayStats}, blanc xy ({sc.WhiteXy.x:0.0000} ; {sc.WhiteXy.y:0.0000}) Y {sc.WhiteY:0.0}");
+            _log(Loc.Pick($"itération {it} : gris {sc.GrayStats}, blanc xy ({sc.WhiteXy.x:0.0000} ; {sc.WhiteXy.y:0.0000}) Y {sc.WhiteY:0.0}", $"iteration {it}: greys {sc.GrayStats}, white xy ({sc.WhiteXy.x:0.0000}; {sc.WhiteXy.y:0.0000}) Y {sc.WhiteY:0.0}"));
 
             if (prev != null)
             {
@@ -64,7 +65,7 @@ public sealed class ClosedLoopRunner
                 if (gain < -MinGain)
                 {
                     res.History.Add(new LoopIteration(it, cur, set, sc, null, null, "dégradation → retour à l'itération précédente"));
-                    res.StopReason = $"l'itération {it} dégrade les gris ({prev.Score.GrayStats.Mean:0.00} → {sc.GrayStats.Mean:0.00}) : base précédente conservée";
+                    res.StopReason = Loc.Pick($"l'itération {it} dégrade les gris ({prev.Score.GrayStats.Mean:0.00} → {sc.GrayStats.Mean:0.00}) : base précédente conservée", $"iteration {it} makes the greys worse ({prev.Score.GrayStats.Mean:0.00} → {sc.GrayStats.Mean:0.00}): previous base kept");
                     return res;
                 }
             }
@@ -75,10 +76,10 @@ public sealed class ClosedLoopRunner
             var iter = new LoopIteration(it, cur, set, sc, grays, white, "");
             res.History.Add(iter);
 
-            if (graysQuiet && white.Skipped) { res.StopReason = "tous les paliers sont dans le bruit de mesure et le blanc est sur la cible"; return res; }
+            if (graysQuiet && white.Skipped) { res.StopReason = Loc.Pick("tous les paliers sont dans le bruit de mesure et le blanc est sur la cible", "every step is within measurement noise and white is on target"); return res; }
             if (prev != null && Math.Abs(prev.Score.GrayStats.Mean - sc.GrayStats.Mean) < MinGain && white.Skipped)
-            { res.StopReason = $"gain < {MinGain} (bruit) et blanc sur la cible"; return res; }
-            if (it == MaxIterations) { res.StopReason = $"{MaxIterations} itérations atteintes"; return res; }
+            { res.StopReason = Loc.Pick($"gain < {MinGain} (bruit) et blanc sur la cible", $"gain < {MinGain} (noise) and white on target"); return res; }
+            if (it == MaxIterations) { res.StopReason = Loc.Pick($"{MaxIterations} itérations atteintes", $"{MaxIterations} iterations reached"); return res; }
 
             var next = afterGray;
             if (!white.Skipped)

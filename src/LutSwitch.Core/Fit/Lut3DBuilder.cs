@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
@@ -73,7 +74,7 @@ public sealed class Lut3DBuilder
         _log($"colprof {name}…");
         var r = await _run.RunAsync(ArgyllTools.Exe(_bin, "colprof"), ColprofArgs(name, $"LutSwitch {name}"), workDir, TimeSpan.FromMinutes(15), ct);
         var icm = Path.Combine(workDir, name + ".icm");
-        if (r.ExitCode != 0 || !File.Exists(icm)) throw new InvalidOperationException("colprof a échoué :\n" + Tail(r.All));
+        if (r.ExitCode != 0 || !File.Exists(icm)) throw new InvalidOperationException(Loc.Pick("colprof a échoué :\n", "colprof failed:\n") + Tail(r.All));
         var check = r.All.Split('\n').LastOrDefault(l => l.Contains("Profile check complete"))?.Trim();
         if (check != null) _log(check);
         return icm;
@@ -87,7 +88,7 @@ public sealed class Lut3DBuilder
         _log($"collink {o.SourceProfile} → {Path.GetFileName(displayIcm)} ({o.Size}³, γ {o.Gamma}, intention {o.Intent})…");
         var r = await _run.RunAsync(ArgyllTools.Exe(_bin, "collink"), CollinkArgs(RefProfile(o.SourceProfile), displayIcm, link, o), workDir, TimeSpan.FromMinutes(15), ct);
         var cube = Path.Combine(workDir, name + ".cube");
-        if (r.ExitCode != 0 || !File.Exists(cube)) throw new InvalidOperationException("collink a échoué :\n" + Tail(r.All));
+        if (r.ExitCode != 0 || !File.Exists(cube)) throw new InvalidOperationException(Loc.Pick("collink a échoué :\n", "collink failed:\n") + Tail(r.All));
         return cube;
     }
 

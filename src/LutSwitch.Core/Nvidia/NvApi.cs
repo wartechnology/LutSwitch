@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -60,7 +61,7 @@ public static class NvApi
     static T Fn<T>(uint id) where T : Delegate
     {
         var p = QueryInterface(id);
-        if (p == IntPtr.Zero) throw new NvApiException($"fonction NVAPI 0x{id:X8} indisponible dans ce pilote", 0);
+        if (p == IntPtr.Zero) throw new NvApiException(Loc.Pick($"fonction NVAPI 0x{id:X8} indisponible dans ce pilote", $"NVAPI function 0x{id:X8} not available in this driver"), 0);
         return Marshal.GetDelegateForFunctionPointer<T>(p);
     }
 
@@ -70,7 +71,7 @@ public static class NvApi
         {
             if (_ready) return;
             try { _ = QueryInterface(ID_Initialize); }
-            catch (DllNotFoundException) { throw new NvApiException("nvapi64.dll introuvable (pas de pilote NVIDIA ?)", 0); }
+            catch (DllNotFoundException) { throw new NvApiException(Loc.Pick("nvapi64.dll introuvable (pas de pilote NVIDIA ?)", "nvapi64.dll not found (no NVIDIA driver?)"), 0); }
             int st = Fn<InitializeFn>(ID_Initialize)();
             if (st != 0) throw new NvApiException("NvAPI_Initialize", st);
             _errMsg = Fn<GetErrorMessageFn>(ID_GetErrorMessage);
@@ -205,7 +206,7 @@ public sealed class NvApiException : Exception
     static string Describe(int status)
     {
         var t = NvApi.ErrorText(status);
-        if (status == -104) t += " (le pilote refuse la conversion : HDR Windows actif, ou écran pris en plein écran / flip direct par une autre fenêtre)";
+        if (status == -104) t += Loc.Pick(" (le pilote refuse la conversion : HDR Windows actif, ou écran pris en plein écran / flip direct par une autre fenêtre)", " (the driver refuses the conversion: Windows HDR on, or display taken full screen / direct flip by another window)");
         return string.IsNullOrEmpty(t) ? "" : $" ({t})";
     }
 }

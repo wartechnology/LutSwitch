@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
 using LutSwitch.Core.Measure;
@@ -41,7 +42,7 @@ public sealed class SpotreadProbe : IProbe
     {
         var r = await _run.RunAsync(ArgyllTools.Exe(_bin, "spotread"), Spotread.Args(_o), null, _o.Timeout, ct);
         LastOutput = r.All;
-        if (r.TimedOut) throw new ProbeException($"spotread : pas de réponse en {_o.Timeout.TotalSeconds:0} s");
+        if (r.TimedOut) throw new ProbeException(Loc.Pick($"spotread : pas de réponse en {_o.Timeout.TotalSeconds:0} s", $"spotread: no answer within {_o.Timeout.TotalSeconds:0} s"));
         return Spotread.Parse(r.All, out var err) ?? throw new ProbeException("spotread : " + err);
     }
 }
@@ -99,7 +100,7 @@ public sealed class SimulatedDisplay : IProbe, IPatternDisplay
 
     public Task<Vec3> ReadAsync(CancellationToken ct)
     {
-        if (Current == null) throw new ProbeException("aucune mire affichée");
+        if (Current == null) throw new ProbeException(Loc.Pick("aucune mire affichée", "no patch displayed"));
         var xyz = Exact(Current);
         if (NoiseY > 0 || NoiseXy > 0)
         {

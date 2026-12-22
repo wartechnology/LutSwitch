@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -55,9 +56,9 @@ sealed partial class TrayApp : ApplicationContext
         BuildMenu();
         RegisterHotkeys();
 
-        if (!NvApi.IsAvailable) Notify("NVAPI indisponible (pilote NVIDIA ?) : les profils SDR ne peuvent pas être appliqués.", ToolTipIcon.Error);
+        if (!NvApi.IsAvailable) Notify(Loc.Pick("NVAPI indisponible (pilote NVIDIA ?) : les profils SDR ne peuvent pas être appliqués.", "NVAPI unavailable (NVIDIA driver?): SDR profiles cannot be applied."), ToolTipIcon.Error);
         if (_cfg.Hdr.ManageDwmLut && !string.IsNullOrWhiteSpace(_cfg.Hdr.DwmLutPath) && !_dwm.Exists)
-            Notify($"DwmLutGUI introuvable :\n{_cfg.Hdr.DwmLutPath}\nCorrige « hdr.dwmLutPath » dans lutswitch.json.", ToolTipIcon.Warning);
+            Notify(Loc.Pick($"DwmLutGUI introuvable :\n{_cfg.Hdr.DwmLutPath}\nCorrigez « hdr.dwmLutPath » dans lutswitch.json.", $"DwmLutGUI not found:\n{_cfg.Hdr.DwmLutPath}\nCorrect “hdr.dwmLutPath” in lutswitch.json."), ToolTipIcon.Warning);
 
         try
         {
@@ -144,7 +145,7 @@ sealed partial class TrayApp : ApplicationContext
             {
                 want = _cfg.ActiveProfile != null && _game == null;
                 var mon = DwmLutConfig.For(_cfg.Hdr.DwmLutPath, d.DevicePath);
-                if (mon?.HdrLut == null) WarnOnce("dwm-hdr", $"Aucune LUT HDR configurée pour {d.FriendlyName} dans DwmLutGUI.");
+                if (mon?.HdrLut == null) WarnOnce("dwm-hdr", Loc.Pick($"Aucune LUT HDR configurée pour {d.FriendlyName} dans DwmLutGUI.", $"No HDR LUT set for {d.FriendlyName} in DwmLutGUI."));
                 else if (_warned.Add("dwm-hdr-info")) Log.Info($"LUT HDR DwmLut de {d.FriendlyName} : {mon.HdrLut}");
             }
             else
@@ -153,16 +154,18 @@ sealed partial class TrayApp : ApplicationContext
                 if (mon?.SdrLut != null)
                 {
                     want = false;
-                    WarnOnce("dwm-sdr", $"DwmLutGUI applique encore une LUT SDR à {d.FriendlyName} ({Path.GetFileName(mon.SdrLut)}) : " +
-                                        "LutSwitch coupe donc DwmLut en SDR, ce qui coupe aussi les LUT des autres écrans. " +
-                                        "Retire la LUT SDR de cet écran dans DwmLutGUI pour garder les autres.");
+                    WarnOnce("dwm-sdr", Loc.Pick(
+                        $"DwmLutGUI applique encore une LUT SDR à {d.FriendlyName} ({Path.GetFileName(mon.SdrLut)}) : LutSwitch coupe donc DwmLut en SDR, " +
+                        "ce qui coupe aussi les LUT des autres écrans. Retirez la LUT SDR de cet écran dans DwmLutGUI pour garder les autres.",
+                        $"DwmLutGUI still applies an SDR LUT to {d.FriendlyName} ({Path.GetFileName(mon.SdrLut)}): LutSwitch therefore stops DwmLut in SDR, " +
+                        "which also stops the LUTs of the other displays. Remove this display's SDR LUT in DwmLutGUI to keep the others."));
                 }
                 else want = _game != null ? false : _dwmStoppedForGame ? true : null;
             }
             if (want == true && !_dwmRunning)
             {
                 if (await _dwm.StartAsync()) _dwmStoppedForGame = false;
-                else { _dwmRetryAfter = DateTime.Now.AddSeconds(60); Notify("Impossible de lancer DwmLut. Voir le journal.", ToolTipIcon.Error); }
+                else { _dwmRetryAfter = DateTime.Now.AddSeconds(60); Notify(Loc.Pick("Impossible de lancer DwmLut. Voir le journal.", "Could not start DwmLut. See the log."), ToolTipIcon.Error); }
             }
             else if (want == false && _dwmRunning)
             {
@@ -171,7 +174,7 @@ sealed partial class TrayApp : ApplicationContext
                     _dwmStoppedForGame = _game != null;
                     if (!_state.State.DwmLutStoppedByLutSwitch) { _state.State.DwmLutStoppedByLutSwitch = true; _state.Save(); }
                 }
-                else { _dwmRetryAfter = DateTime.Now.AddSeconds(60); Notify("DwmLut ne s'est pas fermé. Voir le journal.", ToolTipIcon.Error); }
+                else { _dwmRetryAfter = DateTime.Now.AddSeconds(60); Notify(Loc.Pick("DwmLut ne s'est pas fermé. Voir le journal.", "DwmLut did not close. See the log."), ToolTipIcon.Error); }
             }
             else if (want == null) _dwmStoppedForGame = false;
             _dwmRunning = DwmLutController.IsRunning();
@@ -195,12 +198,15 @@ sealed partial class TrayApp : ApplicationContext
                 break;
             }
             case ColorMode.Wcg:
-                WarnOnce("acm", "ACM (gestion automatique des couleurs) est actif sur l'écran : la calibration NVIDIA ne peut pas s'appliquer. Menu → Désactiver ACM.");
+                WarnOnce("acm", Loc.Pick("ACM (gestion automatique des couleurs) est actif sur l'écran : la calibration NVIDIA ne peut pas s'appliquer. Menu → Désactiver ACM.", "ACM (automatic colour management) is on for this display: the NVIDIA calibration cannot be applied. Menu → Turn off ACM."));
                 break;
             case ColorMode.Hdr:
                 if (_cscActive)
-                    WarnOnce("hdr-csc", "La calibration SDR NVIDIA est restée active alors que le HDR est allumé (le pilote refuse de la retirer en HDR). " +
-                                        "Passe en HDR avec Ctrl+Alt+5 : LutSwitch neutralise avant d'allumer le HDR.");
+                    WarnOnce("hdr-csc", Loc.Pick(
+                        "La calibration SDR NVIDIA est restée active alors que le HDR est allumé (le pilote refuse de la retirer en HDR). " +
+                        "Passez en HDR avec Ctrl+Alt+5 : LutSwitch neutralise avant d'allumer le HDR.",
+                        "The NVIDIA SDR calibration stayed active while HDR is on (the driver refuses to remove it in HDR). " +
+                        "Turn HDR on with Ctrl+Alt+5: LutSwitch resets the pipeline before turning HDR on."));
                 break;
         }
     }
@@ -218,13 +224,13 @@ sealed partial class TrayApp : ApplicationContext
             _cscActive = true;
             _warned.Remove("nv-fail");
             Log.Info($"Appliqué : {cal}");
-            if (_game?.SdrProfile == def.Id) Notify($"{def.Name} (jeu {_game.DisplayName})");
+            if (_game?.SdrProfile == def.Id) Notify(Loc.Pick($"{def.Name} (jeu {_game.DisplayName})", $"{def.Name} (game {_game.DisplayName})"));
         }
         catch (Exception ex)
         {
             _nvRetryAfter = DateTime.Now.AddSeconds(30);
             Log.Error($"Application {def.Name} : {ex.Message}");
-            WarnOnce("nv-fail", $"Impossible d'appliquer {def.Name} : {ex.Message}\nNouvel essai automatique toutes les 30 s.", ToolTipIcon.Error);
+            WarnOnce("nv-fail", Loc.Pick($"Impossible d'appliquer {def.Name} : {ex.Message}\nNouvel essai automatique toutes les 30 s.", $"Could not apply {def.Name}: {ex.Message}\nRetrying every 30 s."), ToolTipIcon.Error);
         }
     }
 
@@ -235,13 +241,13 @@ sealed partial class TrayApp : ApplicationContext
             await Task.Run(() => NvPipeline.Neutral(d, Log.Info));
             _appliedId = null;
             _cscActive = false;
-            Log.Info($"{d.FriendlyName} : pipeline NVIDIA neutre.");
+            Log.Info(Loc.Pick($"{d.FriendlyName} : pipeline NVIDIA neutre.", $"{d.FriendlyName}: NVIDIA pipeline neutral."));
         }
         catch (Exception ex)
         {
             _nvRetryAfter = DateTime.Now.AddSeconds(30);
             Log.Error($"Remise à neutre : {ex.Message}");
-            WarnOnce("nv-fail", $"Remise à neutre impossible : {ex.Message}", ToolTipIcon.Error);
+            WarnOnce("nv-fail", Loc.Pick($"Remise à neutre impossible : {ex.Message}", $"Could not reset to neutral: {ex.Message}"), ToolTipIcon.Error);
         }
     }
 
@@ -283,7 +289,7 @@ sealed partial class TrayApp : ApplicationContext
     async Task<string> ActivateAsync(ProfileDef def)
     {
         string msg = "";
-        if (!Generated(def)) { msg = $"« {def.Name} » n'est pas encore généré : menu → Générer les profils."; Notify(msg, ToolTipIcon.Warning); return msg; }
+        if (!Generated(def)) { msg = Loc.Pick($"« {def.Name} » n'est pas encore généré : menu → Générer les profils.", $"“{def.Name}” has no correction yet: use “Calibrate my display”."); Notify(msg, ToolTipIcon.Warning); return msg; }
         await _op.WaitAsync();
         _busy = true; UpdateTray();
         try
@@ -295,7 +301,7 @@ sealed partial class TrayApp : ApplicationContext
             _warned.Clear();
             _nvRetryAfter = _dwmRetryAfter = DateTime.MinValue;
             var d = Display();
-            if (d == null) { msg = $"Écran « {_cfg.Display} » non détecté."; Notify(msg, ToolTipIcon.Warning); return msg; }
+            if (d == null) { msg = Loc.Pick($"Écran « {_cfg.Display} » non détecté.", $"Display “{_cfg.Display}” not detected."); Notify(msg, ToolTipIcon.Warning); return msg; }
             var mode = Displays.GetColorState(d).Mode;
 
             if (V2Mode is { } v2 && def.IsHdr != (mode == ColorMode.Hdr))
@@ -308,11 +314,11 @@ sealed partial class TrayApp : ApplicationContext
                 {
                     _cfg.ActiveProfile = previous?.Id;
                     SaveConfig();
-                    msg = $"Échec : {r.Message}.";
+                    msg = Loc.Pick($"Échec : {r.Message}.", $"Failed: {r.Message}.");
                     Notify(msg, ToolTipIcon.Warning);
                     return msg;
                 }
-                msg = def.IsHdr ? $"{def.Name} : {r.Message}" : $"{def.Name} : {r.Message}";
+                msg = $"{def.Name} : {r.Message}";
                 Notify(msg);
                 return msg;
             }
@@ -324,7 +330,7 @@ sealed partial class TrayApp : ApplicationContext
                 _appliedId = null;
                 Log.Info("Activation du HDR Windows.");
                 Displays.SetAdvancedColor(d, true);
-                if (!await WaitModeAsync(d, ColorMode.Hdr)) Notify("Le HDR ne s'est pas activé (écran non compatible ou réglage Windows).", ToolTipIcon.Warning);
+                if (!await WaitModeAsync(d, ColorMode.Hdr)) Notify(Loc.Pick("Le HDR ne s'est pas activé (écran non compatible ou réglage Windows).", "HDR did not turn on (display not compatible, or a Windows setting)."), ToolTipIcon.Warning);
             }
             else if (!def.IsHdr && mode == ColorMode.Hdr)
             {
@@ -335,10 +341,10 @@ sealed partial class TrayApp : ApplicationContext
                 _appliedId = null;
             }
             else if (!def.IsHdr) _appliedId = null; // réapplication forcée
-            msg = def.IsHdr ? $"{def.Name} : HDR Windows + LUT DwmLut sur le bureau" : $"{def.Name} : calibration NVIDIA";
+            msg = def.IsHdr ? Loc.Pick($"{def.Name} : HDR Windows + LUT DwmLut sur le bureau", $"{def.Name}: Windows HDR + DwmLut LUT on the desktop") : Loc.Pick($"{def.Name} : calibration NVIDIA", $"{def.Name}: NVIDIA calibration");
             Notify(msg);
         }
-        catch (Exception ex) { Log.Error($"Activation {def.Name} : {ex}"); msg = $"Échec : {ex.Message}"; Notify(msg, ToolTipIcon.Error); }
+        catch (Exception ex) { Log.Error($"Activation {def.Name} : {ex}"); msg = Loc.Pick($"Échec : {ex.Message}", $"Failed: {ex.Message}"); Notify(msg, ToolTipIcon.Error); }
         finally { _busy = false; _op.Release(); }
         await ReconcileAsync();
         return msg;
@@ -347,12 +353,12 @@ sealed partial class TrayApp : ApplicationContext
     /// <summary>Bouton HDR / SDR de la fenêtre : profil HDR, ou dernier profil SDR au retour.</summary>
     async Task<string> ToggleHdrAsync()
     {
-        var d = Display() ?? throw new InvalidOperationException($"Écran « {_cfg.Display} » non détecté.");
+        var d = Display() ?? throw new InvalidOperationException(Loc.Pick($"Écran « {_cfg.Display} » non détecté.", $"Display “{_cfg.Display}” not detected."));
         bool hdr = Displays.GetColorState(d).Mode == ColorMode.Hdr;
         var target = hdr
             ? Def(_cfg.LastSdrProfile) ?? _cfg.Profiles.FirstOrDefault(p => !p.IsHdr && Generated(p))
             : _cfg.Profiles.FirstOrDefault(p => p.IsHdr);
-        if (target == null) throw new InvalidOperationException(hdr ? "aucun profil SDR disponible" : "aucun profil HDR dans la configuration");
+        if (target == null) throw new InvalidOperationException(hdr ? Loc.Pick("aucun profil SDR disponible", "no SDR profile available") : Loc.Pick("aucun profil HDR dans la configuration", "no HDR profile in the settings"));
         return await ActivateAsync(target);
     }
 
@@ -373,7 +379,7 @@ sealed partial class TrayApp : ApplicationContext
         SaveConfig();
         _warned.Clear();
         _nvRetryAfter = _dwmRetryAfter = DateTime.MinValue;
-        Notify("Aucune correction : pipeline NVIDIA neutre, DwmLut coupé.");
+        Notify(Loc.Pick("Aucune correction : pipeline NVIDIA neutre, DwmLut coupé.", "No correction: NVIDIA pipeline neutral, DWM LUTs off."));
         await ReconcileAsync();
     }
 
@@ -381,7 +387,7 @@ sealed partial class TrayApp : ApplicationContext
     {
         bool hdr = _mode == ColorMode.Hdr;
         var list = _cfg.Profiles.Where(p => p.IsHdr == hdr && Generated(p)).ToList();
-        if (list.Count == 0) { Notify("Aucun profil disponible pour ce mode."); return; }
+        if (list.Count == 0) { Notify(Loc.Pick("Aucun profil disponible pour ce mode.", "No profile available for this mode.")); return; }
         int i = list.FindIndex(p => p.Id == _cfg.ActiveProfile);
         Activate(list[(i + 1) % list.Count]);
     }
@@ -390,7 +396,7 @@ sealed partial class TrayApp : ApplicationContext
     {
         _cfg.Hdr.DesktopLut = !_cfg.Hdr.DesktopLut;
         SaveConfig();
-        Notify(_cfg.Hdr.DesktopLut ? "LUT HDR du bureau activée (appliquée en HDR)." : "LUT HDR du bureau désactivée : HDR sans correction.");
+        Notify(_cfg.Hdr.DesktopLut ? Loc.Pick("LUT HDR du bureau activée (appliquée en HDR).", "Desktop HDR LUT on (applied in HDR).") : Loc.Pick("LUT HDR du bureau désactivée : HDR sans correction.", "Desktop HDR LUT off: HDR without correction."));
         await ReconcileAsync();
     }
 
@@ -403,11 +409,11 @@ sealed partial class TrayApp : ApplicationContext
             Displays.SetAdvancedColor(d, false);
             await WaitModeAsync(d, ColorMode.Sdr);
             var m = Displays.GetColorState(d).Mode;
-            Notify(m == ColorMode.Sdr ? "ACM désactivé." : "ACM toujours actif : désactive « Gestion automatique des couleurs » dans Paramètres → Affichage.", m == ColorMode.Sdr ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            Notify(m == ColorMode.Sdr ? Loc.Pick("ACM désactivé.", "ACM turned off.") : Loc.Pick("ACM toujours actif : désactivez « Gestion automatique des couleurs » dans Paramètres → Affichage.", "ACM still on: turn off “Automatically manage color for apps” in Settings → Display."), m == ColorMode.Sdr ? ToolTipIcon.Info : ToolTipIcon.Warning);
             _warned.Remove("acm");
             _appliedId = null;
         }
-        catch (Exception ex) { Notify($"Échec : {ex.Message}", ToolTipIcon.Error); }
+        catch (Exception ex) { Notify(Loc.Pick($"Échec : {ex.Message}", $"Failed: {ex.Message}"), ToolTipIcon.Error); }
         await ReconcileAsync();
     }
 
@@ -415,7 +421,8 @@ sealed partial class TrayApp : ApplicationContext
     {
         var legacy = LegacyMhc2.FindInstalled();
         bool autostart = Autostart.IsEnabled();
-        var text = "Tout restaurer :\n" +
+        var text = Loc.Pick(
+                   "Tout restaurer :\n" +
                    "• pipeline couleur NVIDIA remis à neutre sur tous les écrans NVIDIA ;\n" +
                    "• tramage NVIDIA remis comme avant LutSwitch (si LutSwitch l'a modifié) ;\n" +
                    "• moteur DWM intégré (lutswitch_dwm.dll) retiré de DWM s'il est chargé ;\n" +
@@ -423,11 +430,20 @@ sealed partial class TrayApp : ApplicationContext
                    (autostart ? "• tâche de démarrage auto LutSwitch supprimée ;\n" : "") +
                    (legacy.Count > 0 ? $"• anciens profils MHC2 désinstallés : {string.Join(", ", legacy)} ;\n" : "") +
                    "• sélection remise sur « Aucune correction ».\n\n" +
-                   "Le HDR/ACM de Windows et tes propres profils ne sont pas modifiés.\nContinuer ?";
-        if (MessageBox.Show(DialogOwner(), text, "LutSwitch — Tout restaurer", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                   "Le HDR/ACM de Windows et vos propres profils ne sont pas modifiés.\nContinuer ?",
+                   "Restore everything:\n" +
+                   "• NVIDIA colour pipeline reset to neutral on every NVIDIA display;\n" +
+                   "• NVIDIA dithering back to what it was before LutSwitch (if LutSwitch changed it);\n" +
+                   "• integrated DWM engine (lutswitch_dwm.dll) removed from DWM if loaded;\n" +
+                   "• DwmLutGUI restarted if it was running when LutSwitch was first started;\n" +
+                   (autostart ? "• LutSwitch startup task removed;\n" : "") +
+                   (legacy.Count > 0 ? $"• old MHC2 profiles uninstalled: {string.Join(", ", legacy)};\n" : "") +
+                   "• selection set to “No correction”.\n\n" +
+                   "Windows HDR/ACM and your own profiles are not changed.\nContinue?");
+        if (MessageBox.Show(DialogOwner(), text, Loc.Pick("LutSwitch — Tout restaurer", "LutSwitch — Restore everything"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         bool deleteFiles = MessageBox.Show(DialogOwner(), 
-            $"Supprimer aussi les fichiers générés par LutSwitch dans\n{_cfg.OutputPath}\n(calibrations .nvcal.json, LUT .cube équivalentes, rapport) ?\n\nNon = les garder.",
-            "LutSwitch — Tout restaurer", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            Loc.Pick($"Supprimer aussi les fichiers générés par LutSwitch dans\n{_cfg.OutputPath}\n(calibrations .nvcal.json, LUT .cube équivalentes, rapport) ?\n\nNon = les garder.", $"Also delete the files LutSwitch 1 generated in\n{_cfg.OutputPath}\n(.nvcal.json calibrations, equivalent .cube LUTs, report)?\n\nNo = keep them."),
+            Loc.Pick("LutSwitch — Tout restaurer", "LutSwitch — Restore everything"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
         await _op.WaitAsync();
         var msgs = new List<string>();
@@ -443,8 +459,8 @@ sealed partial class TrayApp : ApplicationContext
                     if (!NvPipeline.IsNvidia(d)) continue;
                     try
                     {
-                        if (NvPipeline.State(d).IsActive) { NvPipeline.Neutral(d, Log.Info); msgs.Add($"{d.FriendlyName} : pipeline NVIDIA neutre."); }
-                        else msgs.Add($"{d.FriendlyName} : déjà neutre.");
+                        if (NvPipeline.State(d).IsActive) { NvPipeline.Neutral(d, Log.Info); msgs.Add(Loc.Pick($"{d.FriendlyName} : pipeline NVIDIA neutre.", $"{d.FriendlyName}: NVIDIA pipeline neutral.")); }
+                        else msgs.Add(Loc.Pick($"{d.FriendlyName} : déjà neutre.", $"{d.FriendlyName}: already neutral."));
                     }
                     catch (Exception ex) { errs.Add($"{d.FriendlyName} : {ex.Message}"); }
                 }
@@ -454,11 +470,11 @@ sealed partial class TrayApp : ApplicationContext
             _appliedId = null;
             if (await Task.Run(RemoveIntegratedDwmEngine) is { } dwmMsg) msgs.Add(dwmMsg);
             _ctl?.Invalidate(); _planSig = null;
-            if (legacy.Count > 0) { errors.AddRange(LegacyMhc2.Remove(legacy, Log.Info)); msgs.Add("Anciens profils MHC2 désinstallés."); }
-            if (autostart) { if (Autostart.Disable()) msgs.Add("Démarrage auto supprimé."); else errors.Add("Suppression du démarrage auto échouée."); }
+            if (legacy.Count > 0) { errors.AddRange(LegacyMhc2.Remove(legacy, Log.Info)); msgs.Add(Loc.Pick("Anciens profils MHC2 désinstallés.", "Old MHC2 profiles uninstalled.")); }
+            if (autostart) { if (Autostart.Disable()) msgs.Add(Loc.Pick("Démarrage auto supprimé.", "Start with Windows removed.")); else errors.Add(Loc.Pick("Suppression du démarrage auto échouée.", "Could not remove the startup task.")); }
             if (_state.State.DwmLutRunningAtStart && !DwmLutController.IsRunning() && _dwm.Exists)
             {
-                if (await _dwm.StartAsync()) msgs.Add("DwmLutGUI relancé (il tournait au départ)."); else errors.Add("DwmLutGUI n'a pas pu être relancé.");
+                if (await _dwm.StartAsync()) msgs.Add(Loc.Pick("DwmLutGUI relancé (il tournait au départ).", "DwmLutGUI restarted (it was running at the start).")); else errors.Add(Loc.Pick("DwmLutGUI n'a pas pu être relancé.", "DwmLutGUI could not be restarted."));
             }
             if (deleteFiles)
             {
@@ -468,14 +484,14 @@ sealed partial class TrayApp : ApplicationContext
                     if (n.EndsWith(".nvcal.json", StringComparison.OrdinalIgnoreCase) || n.EndsWith("(equivalent NVAPI).cube", StringComparison.OrdinalIgnoreCase) || n == "rapport.md")
                         try { File.Delete(f); } catch (Exception ex) { errors.Add($"{n} : {ex.Message}"); }
                 }
-                msgs.Add("Fichiers générés supprimés.");
+                msgs.Add(Loc.Pick("Fichiers générés supprimés.", "Generated files deleted."));
             }
             foreach (var m in msgs) Log.Info($"Restauration : {m}");
             foreach (var e in errors) Log.Error($"Restauration : {e}");
-            MessageBox.Show(DialogOwner(), string.Join("\n", msgs) + (errors.Count > 0 ? "\n\nErreurs :\n" + string.Join("\n", errors) : ""),
+            MessageBox.Show(DialogOwner(), string.Join("\n", msgs) + (errors.Count > 0 ? Loc.Pick("\n\nErreurs :\n", "\n\nErrors:\n") + string.Join("\n", errors) : ""),
                 "LutSwitch", MessageBoxButtons.OK, errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
-        catch (Exception ex) { Log.Error(ex.ToString()); MessageBox.Show(DialogOwner(), $"Échec : {ex.Message}", "LutSwitch", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { Log.Error(ex.ToString()); MessageBox.Show(DialogOwner(), Loc.Pick($"Échec : {ex.Message}", $"Failed: {ex.Message}"), "LutSwitch", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         finally { _op.Release(); }
         await ReconcileAsync();
     }
@@ -492,15 +508,15 @@ sealed partial class TrayApp : ApplicationContext
             var summary = string.Join("\n", res.Select(r =>
             {
                 var all = r.Stats.First(s => s.Group == "TOUT");
-                return $"{r.Def.Name} : ΔE00 moy {all.Mean:0.00}, max {all.Max:0.00}";
+                return Loc.Pick($"{r.Def.Name} : ΔE00 moy {all.Mean:0.00}, max {all.Max:0.00}", $"{r.Def.Name}: ΔE00 mean {all.Mean:0.00}, max {all.Max:0.00}");
             }));
-            Notify("Calibrations générées (ΔE calculés, à valider à la sonde) :\n" + summary);
+            Notify(Loc.Pick("Calibrations générées (ΔE calculés, à valider à la sonde) :\n", "Calibrations generated (computed ΔE, to be checked with a probe):\n") + summary);
             _appliedId = null; // recharge la nouvelle version
         }
         catch (Exception ex)
         {
             Log.Error($"Génération : {ex}");
-            Notify($"Échec de la génération : {ex.Message}", ToolTipIcon.Error);
+            Notify(Loc.Pick($"Échec de la génération : {ex.Message}", $"Generation failed: {ex.Message}"), ToolTipIcon.Error);
         }
         finally { _busy = false; }
         await ReconcileAsync();
@@ -510,32 +526,32 @@ sealed partial class TrayApp : ApplicationContext
     {
         _cfg.GameMode.Enabled = !_cfg.GameMode.Enabled;
         SaveConfig();
-        Notify($"Mode jeu auto {(_cfg.GameMode.Enabled ? "activé" : "désactivé")}.");
+        Notify(Loc.Pick($"Mode jeu auto {(_cfg.GameMode.Enabled ? "activé" : "désactivé")}.", $"Automatic game mode {(_cfg.GameMode.Enabled ? "on" : "off")}."));
         _ = ReconcileAsync();
     }
 
     void AddForegroundGame()
     {
         var exe = ForegroundExe();
-        if (exe == null) { Notify("Aucune fenêtre au premier plan exploitable."); return; }
+        if (exe == null) { Notify(Loc.Pick("Aucune fenêtre au premier plan exploitable.", "No usable foreground window.")); return; }
         var name = Path.GetFileName(exe);
         var excluded = new[] { "explorer.exe", "LutSwitch.exe", "DwmLutGUI.exe", "ShellExperienceHost.exe", "SearchHost.exe" };
-        if (excluded.Contains(name, StringComparer.OrdinalIgnoreCase)) { Notify($"{name} ignoré."); return; }
+        if (excluded.Contains(name, StringComparer.OrdinalIgnoreCase)) { Notify(Loc.Pick($"{name} ignoré.", $"{name} ignored.")); return; }
         AddGame(name);
     }
 
     void AddGame(string exeName)
     {
-        if (_cfg.Games.Any(g => g.Exe.Equals(exeName, StringComparison.OrdinalIgnoreCase))) { Notify($"{exeName} est déjà dans la liste."); return; }
+        if (_cfg.Games.Any(g => g.Exe.Equals(exeName, StringComparison.OrdinalIgnoreCase))) { Notify(Loc.Pick($"{exeName} est déjà dans la liste.", $"{exeName} is already in the list.")); return; }
         _cfg.Games.Add(new GameEntry { Exe = exeName });
         SaveConfig();
         Log.Info($"Jeu ajouté : {exeName}");
-        Notify($"{exeName} ajouté aux jeux surveillés.");
+        Notify(Loc.Pick($"{exeName} ajouté aux jeux surveillés.", $"{exeName} added to the game list."));
     }
 
     void RemoveGame(GameEntry g)
     {
-        if (MessageBox.Show(DialogOwner(), $"Retirer {g.DisplayName} des jeux surveillés ?", "LutSwitch", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (MessageBox.Show(DialogOwner(), Loc.Pick($"Retirer {g.DisplayName} des jeux surveillés ?", $"Remove {g.DisplayName} from the game list?"), "LutSwitch", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _cfg.Games.Remove(g);
         SaveConfig();
         Log.Info($"Jeu retiré : {g.Exe}");
@@ -550,7 +566,7 @@ sealed partial class TrayApp : ApplicationContext
 
     void BrowseGame()
     {
-        using var dlg = new System.Windows.Forms.OpenFileDialog { Filter = "Exécutables (*.exe)|*.exe", Title = "Choisir l'exe du jeu" };
+        using var dlg = new System.Windows.Forms.OpenFileDialog { Filter = Loc.Pick("Exécutables (*.exe)|*.exe", "Programs (*.exe)|*.exe"), Title = Loc.Pick("Choisir l'exe du jeu", "Choose the game's exe") };
         if (dlg.ShowDialog() == DialogResult.OK) AddGame(Path.GetFileName(dlg.FileName));
     }
 
@@ -562,9 +578,9 @@ sealed partial class TrayApp : ApplicationContext
             _poll.Interval = Math.Max(500, _cfg.GameMode.PollIntervalMs);
             RegisterHotkeys();
             _appliedId = null;
-            Notify("Configuration rechargée.");
+            Notify(Loc.Pick("Configuration rechargée.", "Settings reloaded."));
         }
-        catch (Exception ex) { Notify($"Config invalide : {ex.Message}", ToolTipIcon.Error); }
+        catch (Exception ex) { Notify(Loc.Pick($"Config invalide : {ex.Message}", $"Invalid settings file: {ex.Message}"), ToolTipIcon.Error); }
         _ = ReconcileAsync();
     }
 
@@ -595,21 +611,21 @@ sealed partial class TrayApp : ApplicationContext
         ColorMode.Hdr => "HDR",
         ColorMode.Wcg => "SDR + ACM",
         ColorMode.Sdr => "SDR",
-        _ => "mode inconnu",
+        _ => Loc.Pick("mode inconnu", "unknown mode"),
     };
 
     string StatusText()
     {
-        if (_display == null) return $"écran « {_cfg.Display} » non détecté";
-        if (V2StatusText() is { } v2) return v2 + (_busy ? " (opération en cours…)" : "");
+        if (_display == null) return Loc.Pick($"écran « {_cfg.Display} » non détecté", $"display “{_cfg.Display}” not detected");
+        if (V2StatusText() is { } v2) return v2 + (_busy ? Loc.Pick(" (opération en cours…)", " (working…)") : "");
         string corr = _mode switch
         {
-            ColorMode.Hdr => _game != null ? $"jeu {_game.DisplayName} : DwmLut coupé" : _dwmRunning ? "DwmLut v8 actif" : "DwmLut coupé",
-            ColorMode.Sdr => _cscActive && Def(_appliedId) is { } a ? a.Name + (_game?.SdrProfile == a.Id ? $" (jeu {_game.DisplayName})" : "") : "aucune correction",
-            ColorMode.Wcg => "ACM actif : calibration impossible",
+            ColorMode.Hdr => _game != null ? Loc.Pick($"jeu {_game.DisplayName} : DwmLut coupé", $"game {_game.DisplayName}: DwmLut off") : _dwmRunning ? Loc.Pick("DwmLut v8 actif", "DwmLut on") : Loc.Pick("DwmLut coupé", "DwmLut off"),
+            ColorMode.Sdr => _cscActive && Def(_appliedId) is { } a ? a.Name + (_game?.SdrProfile == a.Id ? Loc.Pick($" (jeu {_game.DisplayName})", $" (game {_game.DisplayName})") : "") : Loc.Pick("aucune correction", "no correction"),
+            ColorMode.Wcg => Loc.Pick("ACM actif : calibration impossible", "ACM on: calibration not possible"),
             _ => "",
         };
-        return $"{ModeText(_mode)} — {corr}" + (_busy ? " (opération en cours…)" : "");
+        return $"{ModeText(_mode)} — {corr}" + (_busy ? Loc.Pick(" (opération en cours…)", " (working…)") : "");
     }
 
     void UpdateTray()
@@ -678,7 +694,7 @@ sealed partial class TrayApp : ApplicationContext
         foreach (var p in _cfg.Profiles)
         {
             bool ok = Generated(p);
-            var label = p.Name + (p.IsHdr ? "  (HDR Windows + DwmLut)" : "") + (ok ? "" : "  (non généré)");
+            var label = p.Name + (p.IsHdr ? "  (HDR Windows + DwmLut)" : "") + (ok ? "" : Loc.Pick("  (non généré)", "  (not calibrated)"));
             var def = p;
             m.Items.Add(new ToolStripMenuItem(label, null, (_, _) => Activate(def))
             {
@@ -691,7 +707,7 @@ sealed partial class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripMenuItem(L("tray.noCorrection"), null, (_, _) => NoCorrection())
         { Checked = _cfg.ActiveProfile == null, ShortcutKeyDisplayString = _cfg.Hotkeys.NoCorrection });
         if (_mode == ColorMode.Wcg)
-            m.Items.Add(new ToolStripMenuItem("⚠ Désactiver ACM sur l'écran", null, (_, _) => DisableAcm()));
+            m.Items.Add(new ToolStripMenuItem(Loc.Pick("⚠ Désactiver ACM sur l'écran", "⚠ Turn off ACM on this display"), null, (_, _) => DisableAcm()));
 
         if (V2Mode != null)
         {
@@ -706,30 +722,30 @@ sealed partial class TrayApp : ApplicationContext
         foreach (var g in _cfg.Games.OrderBy(g => g.Exe, StringComparer.OrdinalIgnoreCase))
         {
             var running = _game != null && g.ProcessName.Equals(_game.ProcessName, StringComparison.OrdinalIgnoreCase);
-            var item = new ToolStripMenuItem(g.DisplayName + (running ? "  ● en cours" : ""));
+            var item = new ToolStripMenuItem(g.DisplayName + (running ? Loc.Pick("  ● en cours", "  ● running") : ""));
             var gg = g;
-            item.DropDownItems.Add(new ToolStripMenuItem("En SDR : garder le profil courant", null, (_, _) => SetGameProfile(gg, null)) { Checked = g.SdrProfile == null });
+            item.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick("En SDR : garder le profil courant", "In SDR: keep the current profile"), null, (_, _) => SetGameProfile(gg, null)) { Checked = g.SdrProfile == null });
             foreach (var p in _cfg.Profiles.Where(p => !p.IsHdr))
             {
                 var pid = p.Id;
-                item.DropDownItems.Add(new ToolStripMenuItem($"En SDR : {p.Name}", null, (_, _) => SetGameProfile(gg, pid)) { Checked = g.SdrProfile == p.Id });
+                item.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick($"En SDR : {p.Name}", $"In SDR: {p.Name}"), null, (_, _) => SetGameProfile(gg, pid)) { Checked = g.SdrProfile == p.Id });
             }
-            item.DropDownItems.Add(new ToolStripMenuItem("Composition forcée pendant ce jeu (mode Règles par jeu, +3 à 5 ms)", null, (_, _) => ToggleGameComposition(gg)) { Checked = g.ForceComposition });
+            item.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick("Composition forcée pendant ce jeu (mode Règles par jeu, +3 à 5 ms)", "Force composition during this game (Per-game rules mode, +3 to 5 ms)"), null, (_, _) => ToggleGameComposition(gg)) { Checked = g.ForceComposition });
             item.DropDownItems.Add(new ToolStripSeparator());
-            item.DropDownItems.Add(new ToolStripMenuItem("Retirer…", null, (_, _) => RemoveGame(gg)));
+            item.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick("Retirer…", "Remove…"), null, (_, _) => RemoveGame(gg)));
             games.DropDownItems.Add(item);
         }
         if (_cfg.Games.Count > 0) games.DropDownItems.Add(new ToolStripSeparator());
-        games.DropDownItems.Add(new ToolStripMenuItem("Ajouter un exe…", null, (_, _) => BrowseGame()));
-        games.DropDownItems.Add(new ToolStripMenuItem("Ajouter le jeu au premier plan : raccourci") { Enabled = false, ShortcutKeyDisplayString = _cfg.Hotkeys.AddForegroundGame });
+        games.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick("Ajouter un exe…", "Add an exe…"), null, (_, _) => BrowseGame()));
+        games.DropDownItems.Add(new ToolStripMenuItem(Loc.Pick("Ajouter le jeu au premier plan : raccourci", "Add the foreground game: hotkey")) { Enabled = false, ShortcutKeyDisplayString = _cfg.Hotkeys.AddForegroundGame });
         m.Items.Add(games);
 
         m.Items.Add(new ToolStripSeparator());
         if (_cfg.LegacyGeneration)   // ancienne génération (LutSwitch 1) : seulement si ses fichiers sont configurés
-            m.Items.Add(new ToolStripMenuItem(_busy ? "Opération en cours…" : "Générer les calibrations", null, (_, _) => Generate()) { Enabled = !_busy });
+            m.Items.Add(new ToolStripMenuItem(_busy ? Loc.Pick("Opération en cours…", "Working…") : Loc.Pick("Générer les calibrations", "Generate the calibrations"), null, (_, _) => Generate()) { Enabled = !_busy });
         var report = Path.Combine(_cfg.OutputPath, "rapport.md");
-        m.Items.Add(new ToolStripMenuItem("Ouvrir le rapport ΔE", null, (_, _) => Shell(report)) { Enabled = File.Exists(report) });
-        m.Items.Add(new ToolStripMenuItem("Ouvrir le dossier des calibrations", null, (_, _) => Shell(_cfg.OutputPath)) { Enabled = Directory.Exists(_cfg.OutputPath) });
+        m.Items.Add(new ToolStripMenuItem(Loc.Pick("Ouvrir le rapport ΔE", "Open the ΔE report"), null, (_, _) => Shell(report)) { Enabled = File.Exists(report) });
+        m.Items.Add(new ToolStripMenuItem(Loc.Pick("Ouvrir le dossier des calibrations", "Open the calibrations folder"), null, (_, _) => Shell(_cfg.OutputPath)) { Enabled = Directory.Exists(_cfg.OutputPath) });
         m.Items.Add(new ToolStripMenuItem(L("tray.restore"), null, (_, _) => RestoreAll()));
 
         m.Items.Add(new ToolStripSeparator());
@@ -746,7 +762,7 @@ sealed partial class TrayApp : ApplicationContext
     void ToggleAutostart()
     {
         bool ok = Autostart.IsEnabled() ? Autostart.Disable() : Autostart.Enable();
-        if (!ok) Notify("Échec de la modification du démarrage auto. Voir le journal.", ToolTipIcon.Error);
+        if (!ok) Notify(Loc.Pick("Échec de la modification du démarrage auto. Voir le journal.", "Could not change the startup setting. See the log."), ToolTipIcon.Error);
     }
 
     void RegisterHotkeys()
@@ -768,7 +784,7 @@ sealed partial class TrayApp : ApplicationContext
     void SaveConfig()
     {
         try { _cfg.Save(); }
-        catch (Exception ex) { Log.Error($"Sauvegarde config : {ex.Message}"); Notify("Échec d'écriture de lutswitch.json", ToolTipIcon.Error); }
+        catch (Exception ex) { Log.Error($"Sauvegarde config : {ex.Message}"); Notify(Loc.Pick("Échec d'écriture de lutswitch.json", "Could not write lutswitch.json"), ToolTipIcon.Error); }
     }
 
     void WarnOnce(string key, string msg, ToolTipIcon icon = ToolTipIcon.Warning)

@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
 using LutSwitch.Core.Measure;
@@ -141,11 +142,11 @@ public static class ClosedLoop
     public static (NvBase Base, List<GrayStepInfo> Steps) GrayStep(NvBase b, MeasurementSet measured, IDisplayModel model,
         ModelCalibration cal, ClosedLoopOptions o, Vec3? whiteRatio = null)
     {
-        var white = measured.White ?? throw new InvalidDataException("blanc (100 %) absent des mesures");
+        var white = measured.White ?? throw new InvalidDataException(Loc.Pick("blanc (100 %) absent des mesures", "white (100 %) missing from the measurements"));
         double yw = white.Xyz.Y;
         var tgtWhite = o.Target.WhiteUnit;
         var grays = measured.Grays.Where(m => m.Patch.Rgb.X > 0 && m.Patch.Rgb.X < 1).ToList();
-        if (grays.Count < 3) throw new InvalidDataException("au moins 3 paliers de gris requis");
+        if (grays.Count < 3) throw new InvalidDataException(Loc.Pick("au moins 3 paliers de gris requis", "at least 3 grey steps required"));
         var steps = new List<GrayStepInfo>();
         foreach (var m in grays)
         {

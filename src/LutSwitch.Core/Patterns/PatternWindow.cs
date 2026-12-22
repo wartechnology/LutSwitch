@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using LutSwitch.Core.Color;
@@ -39,7 +40,7 @@ public sealed class PatternWindow : IPatternDisplay, IDisposable
     /// <summary>Ouvre la fenêtre de mires sur l'écran GDI donné (\\.\DISPLAYn).</summary>
     public static async Task<PatternWindow> OpenAsync(string gdiName, PatternSettings? settings = null)
     {
-        var b = Windows.Displays.GetBounds(gdiName) ?? throw new InvalidOperationException($"écran {gdiName} introuvable");
+        var b = Windows.Displays.GetBounds(gdiName) ?? throw new InvalidOperationException(Loc.Pick($"écran {gdiName} introuvable", $"display {gdiName} not found"));
         var w = new PatternWindow(b.Left, b.Top, b.Width, b.Height, settings ?? new PatternSettings());
         w._thread.Start();
         await w._ready.Task;
@@ -67,7 +68,7 @@ public sealed class PatternWindow : IPatternDisplay, IDisposable
             SetThreadDpiAwarenessContext(new IntPtr(-4)); // PER_MONITOR_AWARE_V2 : coordonnées en pixels physiques
             _hwnd = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "STATIC", "LutSwitch – mires",
                 WS_POPUP, _x, _y, _w, _h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("création de la fenêtre de mires impossible");
+            if (_hwnd == IntPtr.Zero) throw new InvalidOperationException(Loc.Pick("création de la fenêtre de mires impossible", "could not create the patch window"));
             var desc = new DXGI_SWAP_CHAIN_DESC
             {
                 BufferDesc = new DXGI_MODE_DESC { Width = (uint)_w, Height = (uint)_h, Format = _s.Bits >= 10 && !_s.Composed ? FMT_R10G10B10A2 : FMT_R8G8B8A8 },

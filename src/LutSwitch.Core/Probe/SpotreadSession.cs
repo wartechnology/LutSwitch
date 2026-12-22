@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -57,7 +58,7 @@ public sealed class SpotreadSessionProbe : IProbe, IDisposable
             };
             psi.Environment["ARGYLL_NOT_INTERACTIVE"] = "1";
             foreach (var a in Args(_o)) psi.ArgumentList.Add(a);
-            _p = Process.Start(psi) ?? throw new ProbeException("impossible de lancer spotread");
+            _p = Process.Start(psi) ?? throw new ProbeException(Loc.Pick("impossible de lancer spotread", "could not start spotread"));
         ChildJob.Attach(_p);
             _p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (_log) _log.AppendLine(e.Data); };
             _p.BeginErrorReadLine();
@@ -66,7 +67,7 @@ public sealed class SpotreadSessionProbe : IProbe, IDisposable
         }
         var text = await ReadUntilAsync(t => Prompt.IsMatch(t) || NoInstrument(t), _o.Timeout, ct);
         if (!Prompt.IsMatch(text))
-            throw new ProbeException("spotread : " + (Failure.Match(text) is { Success: true } m ? m.Value.Trim() : "sonde non prête"));
+            throw new ProbeException("spotread : " + (Failure.Match(text) is { Success: true } m ? m.Value.Trim() : Loc.Pick("sonde non prête", "probe not ready")));
         _ready = true;
     }
 
@@ -75,7 +76,7 @@ public sealed class SpotreadSessionProbe : IProbe, IDisposable
     public async Task<Vec3> ReadAsync(CancellationToken ct)
     {
         if (!_ready) await StartAsync(ct);
-        if (_p is { HasExited: true }) throw new ProbeException("spotread s'est arrêté");
+        if (_p is { HasExited: true }) throw new ProbeException(Loc.Pick("spotread s'est arrêté", "spotread stopped"));
         await _in!.WriteAsync(' ');
         await _in.FlushAsync();
         // Attendre le résultat (ou un échec) puis l'invite suivante, pour ne jamais envoyer une touche en avance.
@@ -105,7 +106,7 @@ public sealed class SpotreadSessionProbe : IProbe, IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new ProbeException($"spotread : pas de réponse en {timeout.TotalSeconds:0} s");
+            throw new ProbeException(Loc.Pick($"spotread : pas de réponse en {timeout.TotalSeconds:0} s", $"spotread: no answer within {timeout.TotalSeconds:0} s"));
         }
         return sb.ToString();
     }

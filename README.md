@@ -63,7 +63,7 @@ GPU base; other displays are corrected by the DWM engine.
    configuration is kept). You can also run `LutSwitch.exe` straight from the unzipped folder.
 3. Start LutSwitch (administrator rights are requested: NVAPI and DWM engine).
 
-Uninstall: in LutSwitch, *Restore everything…* then *Quit*; then `Uninstall-LutSwitch.ps1` in the install folder (asks for
+Uninstall: in LutSwitch, *Restore everything…* then *Quit*; then Windows Settings → Installed apps → LutSwitch (asks for
 confirmation; profiles and measurements are kept unless you ask).
 
 Updates: Advanced tab → *Check for updates*. Nothing is downloaded automatically: the page of the new version opens.
@@ -71,8 +71,8 @@ Updates: Advanced tab → *Check for updates*. Nothing is downloaded automatical
 ## Reversibility
 
 On first launch the state of every display (NVIDIA pipeline, colour mode, dithering) is saved to
-`sauvegarde\etat-initial.json`. LutSwitch never writes to the monitor's firmware, does not modify the registry and never
-deletes anything without confirmation. Every setting is an option that can be put back to its original state.
+`sauvegarde\etat-initial.json`. LutSwitch never writes to the monitor's firmware and never deletes anything without
+confirmation. Registry: the installer adds one key, the "Installed apps" entry, removed when uninstalling. Every setting is an option that can be put back to its original state.
 
 ## Known limits
 

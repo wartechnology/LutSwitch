@@ -93,7 +93,7 @@ public sealed class ScreenRow : Observable
 
     void PickBase()
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Base GPU (*.nvbase)|*.nvbase", Title = Loc.T("scr.pickBase") };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = Loc.Pick("Base GPU", "GPU base") + " (*.nvbase)|*.nvbase", Title = Loc.T("scr.pickBase") };
         if (dlg.ShowDialog() != true) return;
         SetBase(dlg.FileName);
     }
@@ -111,7 +111,7 @@ public sealed class ScreenRow : Observable
     {
         var lut = ReferenceLut();
         if (lut == null || !System.IO.File.Exists(lut)) { _baseStatus = Loc.T("scr.compute.nolut"); Raise(nameof(BaseText)); return; }
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Profil ICC (*.icc;*.icm)|*.icc;*.icm", Title = Loc.T("scr.compute.icc") };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = Loc.Pick("Profil ICC", "ICC profile") + " (*.icc;*.icm)|*.icc;*.icm", Title = Loc.T("scr.compute.icc") };
         if (dlg.ShowDialog() != true) return;
         var safe = string.Concat(_s.Name.Select(c => char.IsLetterOrDigit(c) ? c : '_'));
         var outBase = System.IO.Path.Combine(_vm.Host.Settings.OutputPath, "ecrans", $"{safe}_{System.IO.Path.GetFileNameWithoutExtension(lut)}.nvbase");
@@ -238,14 +238,15 @@ public sealed class MainViewModel : Observable
             .Select(t => new Choice(WizardAdvice.Key(t), Loc.T("wiz.tech." + WizardAdvice.Key(t)))).ToList();
         NextCommand = new Command(() => GoTo(Step + 1), () => Step < 5 && !WizardBusy && (Step != 3 || HasResult) && (Step != 4 || HasResult));
         BackCommand = new Command(() => GoTo(Step - 1), () => Step > 1 && !WizardBusy);
-        StartCommand = new Command(_ => StartWizardAsync(), () => !WizardBusy && (PathFull || (PathRefine && CanRefine) || (PathFiles && FilesReady)));
+        StartCommand = new Command(_ => StartWizardAsync(), () => !MeasureBusy && (PathFull || (PathRefine && CanRefine) || (PathFiles && FilesReady)));
         CancelCommand = new Command(() => _cts?.Cancel(), () => WizardBusy);
         Host.CancelRequested += OnHostCancel;
         ApplyCommand = new Command(_ => ApplyAsync(), () => !WizardBusy && HasResult && !Applied);
 
-        VerifyQuickCommand = new Command(_ => VerifyAsync(false), () => !VerifyBusy);
-        VerifyFullCommand = new Command(_ => VerifyAsync(true), () => !VerifyBusy);
-        VerifyModesCommand = new Command(_ => VerifyModesAsync(), () => !VerifyBusy);
+        VerifyQuickCommand = new Command(_ => VerifyAsync(false), () => !MeasureBusy);
+        VerifyFullCommand = new Command(_ => VerifyAsync(true), () => !MeasureBusy);
+        VerifyModesCommand = new Command(_ => VerifyModesAsync(), () => !MeasureBusy);
+        CancelVerifyCommand = new Command(() => _cts?.Cancel(), () => VerifyBusy);
         OpenVerifyReportCommand = new Command(() => { if (VerifyReport != null) Host.Open(VerifyReport); }, () => VerifyReport != null);
 
         SdrProfileChoices = new[] { new Choice("", Loc.T("games.profile.keep")) }
@@ -301,17 +302,35 @@ public sealed class MainViewModel : Observable
             : BaseBad ? Loc.F("home.base.bad", s.Base.Detail) : Loc.T("home.base.off");
         DwmLine = string.IsNullOrEmpty(s.Dwm) ? Loc.T("home.dwm.off") : Loc.F("home.dwm.on", s.Dwm);
         HdrLine = s.Hdr ? Loc.T("home.hdr.on") : Loc.T("home.hdr.off");
-        bool any = s.Base is { Active: true } || !string.IsNullOrEmpty(s.Dwm);
-        Headline = BaseBad ? Loc.T("home.headline.bad") : any ? Loc.T("home.headline.ok") : Loc.T("home.headline.none");
+        Headline = HeadlineText(s);
         HdrToggleLabel = s.Hdr ? Loc.T("home.hdr.toSdr") : Loc.T("home.hdr.toHdr");
         Busy = s.Busy;
         var lv = Host.Settings.LastVerification;
         LastDeltaE = lv == null ? Loc.T("home.lastDe.none")
-            : $"{Loc.T("wiz.compute.grays")} {lv.GrayMean:0.00} / {lv.GrayMax:0.00} — {Loc.T("wiz.compute.colors")} {lv.ColorMean:0.00} / {lv.ColorMax:0.00}  ({lv.Profile}, {lv.Date:g})";
+            : $"{Loc.T("wiz.compute.grays")} {lv.GrayMean:0.00} / {lv.GrayMax:0.00} — {Loc.T("wiz.compute.colors")} {lv.ColorMean:0.00} / {lv.ColorMax:0.00}  ({lv.Profile}, {lv.Date:g})"
+              + (lv.BadSteps is { } n && lv.WorstDeviation is { } w && lv.WorstLevel is { } at
+                  ? "\n" + (n == 0 ? Loc.F("verify.steps.ok", StepSummary.Worst(w, at)) : Loc.F("verify.steps.bad", n, StepSummary.Worst(w, at))) : "");
         foreach (var it in Modes) it.IsActive = it.Mode == s.Mode;
         Raise(nameof(DwmWarning));
         OpenReportCommand.Refresh();
         CanRefine = Host.Settings.Profiles.Any(p => !string.IsNullOrEmpty(p.NvBase));
+    }
+
+    /// <summary>Titre de l'accueil : dit ce qui est actif et si c'est mesuré, jamais « calibré » sans mesure de cette correction-là.</summary>
+    string HeadlineText(HostStatus s)
+    {
+        if (BaseBad) return Loc.T("home.headline.bad");
+        bool lut = !string.IsNullOrEmpty(s.Dwm);
+        if (s.Hdr) return Loc.T(lut ? "home.headline.hdrLut" : "home.headline.hdr");
+        var set = Host.Settings;
+        if (s.Base is not { Active: true } && !lut)
+            return Loc.T(set.Calibrations.Count > 0 || set.Profiles.Any(p => !string.IsNullOrWhiteSpace(p.NvBase) || !string.IsNullOrWhiteSpace(p.Lut3D)) ? "home.headline.off" : "home.headline.none");
+        var def = set.Profiles.FirstOrDefault(p => p.Id == set.ActiveProfile);
+        var lv = set.LastVerification;
+        if (lv == null || def == null) return Loc.T("home.headline.unverified");
+        if (lv.Signature == null) return lv.Profile == def.Name ? Loc.F("home.headline.measured", lv.Date) : Loc.T("home.headline.unverified");
+        if (lv.Signature != LastVerification.SignatureOf(s.Mode, def)) return Loc.T("home.headline.unverified");
+        return Loc.T(lv.Conform == true ? "home.headline.ok" : "home.headline.out");
     }
 
     async Task SelectModeAsync(AppMode? m)
@@ -486,8 +505,8 @@ public sealed class MainViewModel : Observable
     Core.Fit.BaseFromLutResult? _filesResult;
     bool HasResult => Outcome != null || _filesResult != null;
     Command? _pickIcc, _pickLut;
-    public Command PickFilesIccCommand => _pickIcc ??= new Command(() => { if (PickFile("Profil ICC (*.icc;*.icm)|*.icc;*.icm", Loc.T("scr.compute.icc")) is { } p) FilesIcc = p; });
-    public Command PickFilesLutCommand => _pickLut ??= new Command(() => { if (PickFile("LUT 3D (*.cube)|*.cube", Loc.T("wiz.files.lut")) is { } p) FilesLut = p; });
+    public Command PickFilesIccCommand => _pickIcc ??= new Command(() => { if (PickFile(Loc.Pick("Profil ICC", "ICC profile") + " (*.icc;*.icm)|*.icc;*.icm", Loc.T("scr.compute.icc")) is { } p) FilesIcc = p; });
+    public Command PickFilesLutCommand => _pickLut ??= new Command(() => { if (PickFile(Loc.Pick("LUT 3D", "3D LUT") + " (*.cube)|*.cube", Loc.T("wiz.files.lut")) is { } p) FilesLut = p; });
     static string? PickFile(string filter, string title)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Filter = filter, Title = title };
@@ -516,7 +535,16 @@ public sealed class MainViewModel : Observable
     }
     Choice? _scrMode;
     public Choice? ScreenModeChoice { get => _scrMode ??= ScreenModeChoices.FirstOrDefault(); set => Set(ref _scrMode, value); }
-    public bool WizardBusy { get => _wizBusy; set { if (Set(ref _wizBusy, value)) RefreshWizard(); } }
+    public bool WizardBusy { get => _wizBusy; set { if (Set(ref _wizBusy, value)) { RefreshWizard(); RefreshMeasureCommands(); } } }
+    bool MeasureBusy => WizardBusy || VerifyBusy || CalBusy;
+    /// <summary>Une seule mesure à la fois (assistant, vérification, affinage partagent la sonde et l'annulation) : message si une autre est en cours.</summary>
+    string? OtherMeasure => WizardBusy || VerifyBusy || CalBusy ? Loc.T("measure.other") : _setup?.Lease != null && Outcome != null && !Applied ? Loc.T("measure.pendingApply") : null;
+    void RefreshMeasureCommands()
+    {
+        VerifyQuickCommand?.Refresh(); VerifyFullCommand?.Refresh(); VerifyModesCommand?.Refresh(); CancelVerifyCommand?.Refresh();
+        StartCommand?.Refresh(); RefineCalCommand?.Refresh(); RefineBaseCommand?.Refresh(); CancelCalCommand?.Refresh();
+    }
+
     public bool Applied { get => _applied; set => Set(ref _applied, value); }
     string _wizMsg = "", _applyMsg = "";
     double _wizFrac = double.NaN;
@@ -572,6 +600,7 @@ public sealed class MainViewModel : Observable
 
     public async Task StartWizardAsync()
     {
+        if (MeasureBusy) { WizardMessage = Loc.T("measure.other"); return; }
         WizardBusy = true; Outcome = null; _filesResult = null; FilesSummary = ""; Applied = false; Preview.Clear(); ApplyMessage = "";
         _cts = new CancellationTokenSource();
         ReleaseSetup();
@@ -659,7 +688,7 @@ public sealed class MainViewModel : Observable
             Preview.Add(new PreviewRow(Loc.T("wiz.compute.colors") + " — " + Loc.T("wiz.compute.desktop"), S(p.Before.PrimStats), S(p.Desktop.PrimStats)));
         }
         if (p.MeasuredGraysStart is { } a && p.MeasuredGraysEnd is { } b)
-            Preview.Add(new PreviewRow(Loc.T("wiz.compute.grays") + " (sonde)", S(a), S(b)));
+            Preview.Add(new PreviewRow(Loc.T("wiz.compute.grays") + Loc.Pick(" (sonde)", " (probe)"), S(a), S(b)));
         if (o.GrayRefine is { History.Count: > 0 } g)
             Preview.Add(new PreviewRow(Loc.T("wiz.compute.refine"), $"{g.History[0].GrayMean:0.00} / {g.History[0].GrayMax:0.00}", $"{g.GrayMean:0.00} / {g.GrayMax:0.00}"));
     }
@@ -709,7 +738,8 @@ public sealed class MainViewModel : Observable
                 var pid = _setup.Profile.Id;
                 ReleaseSetup();
                 var done = ApplyMessage;
-                var prog = new Progress<string>(m => _ui(() => ApplyMessage = done + "\n" + m));
+                var prog = new Progress<string>(m => _ui(() => { if (VerifyBusy) ApplyMessage = done + "\n" + m; }));
+                VerifyFraction = double.NaN;
                 VerifyBusy = true;                                // boutons « Vérifier » bloqués pendant ce temps
                 try { ApplyMessage = done + "\n" + await FinalCheckAsync(pid, prog, _cts.Token); }
                 finally { VerifyBusy = false; }
@@ -861,7 +891,7 @@ public sealed class MainViewModel : Observable
     public Command RefineBaseCommand { get; private set; } = null!;
     public Command CancelCalCommand { get; private set; } = null!;
     bool _calBusy;
-    public bool CalBusy { get => _calBusy; set { if (Set(ref _calBusy, value)) { RefineCalCommand.Refresh(); RefineBaseCommand.Refresh(); CancelCalCommand.Refresh(); } } }
+    public bool CalBusy { get => _calBusy; set { if (Set(ref _calBusy, value)) RefreshMeasureCommands(); } }
     string _calMsg = "";
     public string CalMessage { get => _calMsg; set => Set(ref _calMsg, value); }
 
@@ -873,8 +903,8 @@ public sealed class MainViewModel : Observable
             if (p is CalRow r && (r.Record.NvBase ?? r.Record.Lut3D) is { } f) Host.Open(System.IO.Path.GetDirectoryName(f)!);
             return Task.CompletedTask;
         });
-        RefineCalCommand = new Command(p => p is CalRow r ? RefineGraysAsync(r) : Task.CompletedTask, () => !CalBusy && !WizardBusy);
-        RefineBaseCommand = new Command(p => p is CalRow r ? RefineAsync(r, true) : Task.CompletedTask, () => !CalBusy && !WizardBusy);
+        RefineCalCommand = new Command(p => p is CalRow r ? RefineGraysAsync(r) : Task.CompletedTask, () => !MeasureBusy);
+        RefineBaseCommand = new Command(p => p is CalRow r ? RefineAsync(r, true) : Task.CompletedTask, () => !MeasureBusy);
         CancelCalCommand = new Command(() => _cts?.Cancel(), () => CalBusy);
         ForgetCalCommand = new Command(p =>
         {
@@ -972,6 +1002,7 @@ public sealed class MainViewModel : Observable
     async Task RefineAsync(CalRow row, bool baseOnly)
     {
         var r = row.Record;
+        if (OtherMeasure is { } other) { CalMessage = other; return; }
         ScreenInfo? scr;
         try { scr = Host.Screens().FirstOrDefault(s => r.Screen == null ? s.Piloted : s.Name.Equals(r.Screen, StringComparison.OrdinalIgnoreCase)); } catch { scr = null; }
         if (scr == null) { CalMessage = Loc.T("cal.refine.noscreen"); return; }
@@ -987,7 +1018,7 @@ public sealed class MainViewModel : Observable
         try
         {
             bool wasActive = CalibrationHistory.IsActive(Host.Settings, r);
-            var prog = new Progress<string>(m => _ui(() => CalMessage = m));
+            var prog = new Progress<string>(m => _ui(() => { if (CalBusy) CalMessage = m; }));
             var rec = baseOnly ? await Host.RefineBaseAsync(r, prog, _cts.Token) : await Host.RefineGraysAsync(r, prog, _cts.Token);
             CalibrationHistory.Add(Host.Settings, rec);
             Host.SaveSettings();
@@ -1039,12 +1070,17 @@ public sealed class MainViewModel : Observable
     public Command VerifyFullCommand { get; }
     public Command VerifyModesCommand { get; }
     public Command OpenVerifyReportCommand { get; }
+    public Command CancelVerifyCommand { get; }
     public string VerifyQuickLabel => Loc.F("verify.quick", WizardAdvice.Minutes(WizardAdvice.PerPatch(Host.Settings.Calibration) * MeasurementPlans.QuickVerify().Count));
     public string VerifyFullLabel => Loc.F("verify.full", WizardAdvice.Minutes(WizardAdvice.PerPatch(Host.Settings.Calibration) * MeasurementPlans.FullVerify().Count));
     bool _verifyBusy;
     string _verifyMsg = "";
-    public bool VerifyBusy { get => _verifyBusy; set { if (Set(ref _verifyBusy, value)) { VerifyQuickCommand.Refresh(); VerifyFullCommand.Refresh(); VerifyModesCommand.Refresh(); } } }
+    public bool VerifyBusy { get => _verifyBusy; set { if (Set(ref _verifyBusy, value)) RefreshMeasureCommands(); } }
     public string VerifyMessage { get => _verifyMsg; set => Set(ref _verifyMsg, value); }
+    double _verifyFrac = double.NaN;
+    /// <summary>Avancement de la vérification (0..1), NaN = inconnu (barre animée).</summary>
+    public double VerifyFraction { get => _verifyFrac; set { if (Set(ref _verifyFrac, value)) Raise(nameof(VerifyIndeterminate)); } }
+    public bool VerifyIndeterminate => double.IsNaN(VerifyFraction);
     public string? VerifyReport { get; private set; }
 
     /// <summary>
@@ -1072,7 +1108,18 @@ public sealed class MainViewModel : Observable
                 Host.Settings.ActiveProfile = active;            // la correction ne change jamais le profil choisi
                 Host.SaveSettings();
                 Host.Reapply();
-                var after = await Host.VerifyModesAsync(profileId, prog, ct);
+                ModeVerifyResult after;
+                try { after = await Host.VerifyModesAsync(profileId, prog, ct); }
+                catch
+                {
+                    // annulée ou en erreur : une correction non vérifiée ne reste pas en service (elle reste dans la liste)
+                    CalibrationHistory.Use(Host.Settings, rec);
+                    Host.Settings.ActiveProfile = active;
+                    Host.SaveSettings();
+                    Host.Reapply();
+                    RefreshCalibrations();
+                    throw;
+                }
                 if (after.Checks.Sum(c => c.BadCount) < res.Checks.Sum(c => c.BadCount))
                 {
                     res = after;
@@ -1089,7 +1136,8 @@ public sealed class MainViewModel : Observable
                 }
             }
         }
-        lines.AddRange(res.Checks.Select(c => $"{(c.Ok ? "✔" : "✖")} {c.Name} : {c.Verdict} — " + Loc.F("verify.modes.line", c.Score.GrayStats, c.Score.PrimStats)));
+        lines.AddRange(res.Checks.Select(c => $"{(c.Ok ? "✔" : "✖")} {c.Name} : {c.Verdict} — " + Loc.F("verify.modes.line", c.Score.GrayStats, c.Score.PrimStats)
+            + (c.Error == null ? "\n    " + StepSummary.Of(c.Steps).Text : "")));
         if (res.Checks.Any(c => !c.Ok)) lines.Add(Loc.T("verify.modes.stillbad"));
         VerifyReport = res.Report;
         OpenVerifyReportCommand.Refresh();
@@ -1100,6 +1148,7 @@ public sealed class MainViewModel : Observable
 
     public async Task VerifyModesAsync()
     {
+        if (OtherMeasure is { } other) { VerifyMessage = other; return; }
         if (ConfirmScreen != null)
         {
             string? piloted;
@@ -1108,11 +1157,11 @@ public sealed class MainViewModel : Observable
             if (gdi == null) { VerifyMessage = Loc.T("wiz.cancelled"); return; }
             if (piloted != null && !gdi.Equals(piloted, StringComparison.OrdinalIgnoreCase)) { VerifyMessage = Loc.T("verify.otherscreen"); return; }
         }
-        if (WizardBusy) return;
+        VerifyFraction = double.NaN;
         VerifyBusy = true; VerifyMessage = Loc.T("common.busy");
         _cts = new CancellationTokenSource();
-        try { VerifyMessage = await FinalCheckAsync(null, new Progress<string>(m => _ui(() => VerifyMessage = m)), _cts.Token); }
-        catch (OperationCanceledException) { VerifyMessage = Loc.T("wiz.cancelled"); }
+        try { VerifyMessage = await FinalCheckAsync(null, new Progress<string>(m => _ui(() => { if (VerifyBusy) VerifyMessage = m; })), _cts.Token); }
+        catch (OperationCanceledException) { VerifyMessage = Loc.T("verify.cancelled"); }
         catch (Exception ex) { VerifyMessage = Loc.F("common.error", ex.Message); }
         finally { VerifyBusy = false; }
     }
@@ -1130,6 +1179,7 @@ public sealed class MainViewModel : Observable
 
     public async Task VerifyAsync(bool full)
     {
+        if (OtherMeasure is { } other) { VerifyMessage = other; return; }
         if (ConfirmScreen != null)
         {
             string? piloted;
@@ -1138,16 +1188,26 @@ public sealed class MainViewModel : Observable
             if (gdi == null) { VerifyMessage = Loc.T("wiz.cancelled"); return; }
             if (piloted != null && !gdi.Equals(piloted, StringComparison.OrdinalIgnoreCase)) { VerifyMessage = Loc.T("verify.otherscreen"); return; }
         }
+        VerifyFraction = double.NaN;
         VerifyBusy = true; VerifyMessage = Loc.T("common.busy");
+        _cts = new CancellationTokenSource();
         try
         {
-            var v = await Host.VerifyAsync(full, CancellationToken.None);
+            var prog = new Progress<MeasureProgress>(p => _ui(() =>
+            {
+                if (!VerifyBusy) return;      // dernier avancement arrivé après le résultat
+                VerifyFraction = p.Total > 0 ? (double)p.Done / p.Total : double.NaN;
+                VerifyMessage = Loc.F("wiz.measure.progress", p.Done, p.Total, WizardAdvice.Minutes(p.Remaining));
+            }));
+            var v = await Host.VerifyAsync(full, prog, _cts.Token);
             VerifyMessage = (v.Check.Ok ? "" : "⚠ " + v.Check.Detail + "\n") +
-                            Loc.F("verify.result", v.Score.GrayStats, v.Score.PrimStats, v.Score.WhiteXy.x, v.Score.WhiteXy.y);
+                            Loc.F("verify.result", v.Score.GrayStats, v.Score.PrimStats, v.Score.WhiteXy.x, v.Score.WhiteXy.y)
+                            + "\n" + StepSummary.Of(ModeVerification.Steps(v.Score)).Text;
             VerifyReport = Host.Settings.LastVerification?.Report;
             OpenVerifyReportCommand.Refresh();
             RefreshStatus();
         }
+        catch (OperationCanceledException) { VerifyMessage = Loc.T("verify.cancelled"); }
         catch (Exception ex) { VerifyMessage = Loc.F("common.error", ex.Message); }
         finally { VerifyBusy = false; }
     }
@@ -1420,6 +1480,7 @@ public sealed class MainViewModel : Observable
     // ───────────────────────────── aide
     public IReadOnlyList<(string Title, string Body)> HelpSections { get; } = new[] { "modes", "wizard", "hdr", "restore", "de", "licenses" }
         .Select(k => (Loc.T($"help.{k}.title"), Loc.T($"help.{k}.body"))).ToList();
+    public string VersionLine => Loc.F("help.version", Core.Update.UpdateChecker.CurrentVersion());
     public IReadOnlyList<HelpItem> Help => HelpSections.Select(h => new HelpItem(h.Title, h.Body)).ToList();
 }
 

@@ -1,3 +1,5 @@
+using LutSwitch.Core.Localization;
+
 namespace LutSwitch.Core.Modes;
 
 /// <summary>Les 5 modes d'application (ALLINONE_SPEC §2).</summary>
@@ -38,7 +40,7 @@ public static class AppModes
         "hybrid" or "hybride" => AppMode.Hybrid,
         "dwm" or "dwmonly" => AppMode.DwmOnly,
         "rules" or "pergame" or "jeux" => AppMode.PerGameRules,
-        _ => throw new FormatException($"mode inconnu « {s} » (none, latency, hybrid, dwm, rules)"),
+        _ => throw new FormatException(Loc.Pick($"mode inconnu « {s} » (none, latency, hybrid, dwm, rules)", $"unknown mode “{s}” (none, latency, hybrid, dwm, rules)")),
     };
 }
 
@@ -68,6 +70,17 @@ public sealed record EnginePlan(
     /// <summary>Base GPU + LUT 3D complète = double correction (interdit). Base + résidu = OK.</summary>
     public bool IsDoubleCorrection => NvBase != null && DwmKind == DwmLutKind.Full;
 
+    /// <summary>Résumé affiché dans le menu, dans la langue de l'interface. Ne sert jamais de clé (voir <see cref="Describe"/>).</summary>
+    public string Text => Loc.Lang != "en" ? Describe()
+        : (NvBase != null ? $"GPU base {Path.GetFileName(NvBase)}" : "NVIDIA pipeline neutral") + " + " + DwmKind switch
+        {
+            DwmLutKind.Full => $"full 3D LUT in DWM ({Path.GetFileName(DwmLut)})",
+            DwmLutKind.Residual => $"residual LUT in DWM ({Path.GetFileName(DwmLut)})",
+            DwmLutKind.Hdr => $"HDR LUT in DWM ({Path.GetFileName(DwmLut)})",
+            _ => "no DWM LUT",
+        } + $"; {(ForceComposition ? "forced" : "native")} composition";
+
+    /// <summary>Description pour le journal et la signature du plan : toujours en français (changer de langue ne réapplique rien).</summary>
     public string Describe()
     {
         var nv = NvBase != null ? $"base GPU {Path.GetFileName(NvBase)}" : "pipeline NVIDIA neutre";
@@ -107,19 +120,19 @@ public static class ModePlanner
 
         if (i.Mode == AppMode.None || p == null)
         {
-            if (p == null && i.Mode != AppMode.None) notes.Add("aucun profil choisi : aucune correction");
+            if (p == null && i.Mode != AppMode.None) notes.Add(Loc.Pick("aucun profil choisi : aucune correction", "no profile selected: no correction"));
             return Make(null, DwmLutKind.None, null, false);
         }
 
         bool ruleForce = i.Mode == AppMode.PerGameRules && i.RuleGameRunning;
-        if (ruleForce) notes.Add($"jeu {i.RuleGame ?? "de la liste"} : composition forcée (+3 à 5 ms)");
+        if (ruleForce) notes.Add(Loc.Pick($"jeu {i.RuleGame ?? "de la liste"} : composition forcée (+3 à 5 ms)", $"game {i.RuleGame ?? "in the list"}: composition forced (+3 to 5 ms)"));
 
         if (i.Hdr)
         {
             // Le pilote refuse la CSC en HDR : base GPU neutre ; correction éventuelle par LUT HDR dans DWM.
-            notes.Add("HDR : base GPU désactivée");
-            if (!i.HdrLut) { notes.Add("LUT HDR du bureau désactivée (choix) : HDR non corrigé"); return Make(null, DwmLutKind.None, null, false); }
-            if (p.HdrLut == null) notes.Add("pas de LUT HDR pour ce profil : HDR non corrigé");
+            notes.Add(Loc.Pick("HDR : base GPU désactivée", "HDR: GPU base off"));
+            if (!i.HdrLut) { notes.Add(Loc.Pick("LUT HDR du bureau désactivée (choix) : HDR non corrigé", "desktop HDR LUT off (your choice): HDR not corrected")); return Make(null, DwmLutKind.None, null, false); }
+            if (p.HdrLut == null) notes.Add(Loc.Pick("pas de LUT HDR pour ce profil : HDR non corrigé", "no HDR LUT for this profile: HDR not corrected"));
             bool force = i.Mode == AppMode.DwmOnly || ruleForce;
             return Make(null, p.HdrLut != null ? DwmLutKind.Hdr : DwmLutKind.None, p.HdrLut, force);
         }
@@ -127,7 +140,7 @@ public static class ModePlanner
         switch (i.Mode)
         {
             case AppMode.LatencyMin:
-                if (p.NvBase == null) notes.Add("pas de base GPU pour ce profil : aucune correction en latence minimale");
+                if (p.NvBase == null) notes.Add(Loc.Pick("pas de base GPU pour ce profil : aucune correction en latence minimale", "no GPU base for this profile: no correction in Lowest latency"));
                 return Make(p.NvBase, DwmLutKind.None, null, false);
 
             case AppMode.Hybrid:
@@ -135,16 +148,16 @@ public static class ModePlanner
                 if (p.NvBase == null)
                 {
                     // Sans base, le « résidu » n'a pas de sens : on retombe sur la LUT complète dans DWM.
-                    notes.Add("pas de base GPU : LUT complète dans DWM à la place du résidu (jeux en flip natif non corrigés)");
+                    notes.Add(Loc.Pick("pas de base GPU : LUT complète dans DWM à la place du résidu (jeux en flip natif non corrigés)", "no GPU base: full LUT in DWM instead of the residual (games in native flip are not corrected)"));
                     return Make(null, DwmLutKind.Full, p.FullLut, ruleForce);
                 }
-                if (p.ResidualLut == null) notes.Add("pas de LUT résiduelle : bureau = base GPU seule (calculer le résidu à l'étape 5)");
+                if (p.ResidualLut == null) notes.Add(Loc.Pick("pas de LUT résiduelle : bureau = base GPU seule", "no residual LUT: desktop = GPU base only"));
                 return Make(p.NvBase, DwmLutKind.Residual, p.ResidualLut, ruleForce);
 
             case AppMode.DwmOnly:
                 if (p.FullLut == null)
                 {
-                    notes.Add("pas de LUT 3D complète : base GPU seule");
+                    notes.Add(Loc.Pick("pas de LUT 3D complète : base GPU seule", "no full 3D LUT: GPU base only"));
                     return Make(p.NvBase, DwmLutKind.None, null, false);
                 }
                 return Make(null, DwmLutKind.Full, p.FullLut, true);

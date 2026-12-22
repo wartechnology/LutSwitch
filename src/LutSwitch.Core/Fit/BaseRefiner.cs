@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Icc;
 using LutSwitch.Core.Measure;
@@ -21,19 +22,22 @@ public sealed class BaseRefineResult
 
     public string Markdown()
     {
-        var sb = new System.Text.StringBuilder("# Base GPU mesurée à travers la carte (sonde)\n\n" +
+        var sb = new System.Text.StringBuilder(Loc.Pick("# Base GPU mesurée à travers la carte (sonde)\n\n" +
             "Gris envoyés tels quels, base GPU appliquée par le pilote : ce que la carte affiche vraiment.\n\n" +
-            "| Passe | Écart des gris (luminance + teinte) | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|---|\n");
+            "| Passe | Écart des gris (luminance + teinte) | Gris + blanc ΔE00 moy. / max | Y blanc | Blanc xy | ΔE blanc | Décision |\n|---|---|---|---|---|---|---|\n",
+            "# GPU base measured through the card (probe)\n\n" +
+            "Greys sent as they are, GPU base applied by the driver: what the card really shows.\n\n" +
+            "| Pass | Grey deviation (luminance + tint) | Greys + white ΔE00 mean / max | White Y | White xy | White ΔE | Decision |\n|---|---|---|---|---|---|---|\n"));
         foreach (var h in History)
         {
             string e = h.Index < Errors.Count ? $"{Errors[h.Index] * 100:0.0} %" : "—";
             sb.AppendLine($"| {h.Index} | {e} | {h.GrayMean:0.00} / {h.GrayMax:0.00} | {h.WhiteY:0.0} | {h.WhiteX:0.0000} ; {h.WhiteYxy:0.0000} | {h.WhiteDe:0.00} | {h.Decision} |");
         }
-        if (Note.Length > 0) sb.AppendLine().AppendLine("Constat : " + Note);
-        sb.AppendLine().AppendLine("Arrêt : " + StopReason);
+        if (Note.Length > 0) sb.AppendLine().AppendLine(Loc.Pick("Constat : ", "Finding: ") + Note);
+        sb.AppendLine().AppendLine(Loc.Pick("Arrêt : ", "Stopped: ") + StopReason);
         if (Steps.Count > 0)
         {
-            sb.AppendLine().AppendLine("## Paliers de la base gardée\n\n| Code (8 bits) | % | Y visé | Y mesuré | Écart | Tolérance | xy |\n|---|---|---|---|---|---|---|");
+            sb.AppendLine().AppendLine(Loc.Pick("## Paliers de la base gardée\n\n| Code (8 bits) | % | Y visé | Y mesuré | Écart | Tolérance | xy |\n|---|---|---|---|---|---|---|", "## Steps of the base kept\n\n| Code (8-bit) | % | Target Y | Measured Y | Deviation | Tolerance | xy |\n|---|---|---|---|---|---|---|"));
             foreach (var s in Steps)
                 sb.AppendLine($"| {s.Code} | {s.Code / 2.55:0.0} | {s.Target:0.000} | {s.Y:0.000} | {(s.Y / s.Target - 1) * 100:+0.0;-0.0;0.0} % | ±{s.Tol * 100:0} % | {s.x:0.0000} ; {s.y:0.0000} |");
         }
@@ -166,29 +170,29 @@ public sealed class BaseRefiner
             var (mean, max, ratios, wDe) = _analyser.Analyse(expected, xyz, xyz[^1]);
             var wxy = Xy.FromXYZ(xyz[^1]);
             double err = Error(xyz);
-            _log($"base GPU : passe {it} : écart des gris {err * 100:0.0} %, ΔE00 {mean:0.00} / {max:0.00}, blanc {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000})");
+            _log(Loc.Pick($"base GPU : passe {it} : écart des gris {err * 100:0.0} %, ΔE00 {mean:0.00} / {max:0.00}, blanc {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000} ; {wxy.y:0.0000})", $"GPU base: pass {it}: grey deviation {err * 100:0.0} %, ΔE00 {mean:0.00} / {max:0.00}, white {xyz[^1].Y:0.0} cd/m² xy ({wxy.x:0.0000}; {wxy.y:0.0000})"));
             string decision;
             var bad = OutOfTolerance(xyz);
-            if (bad.Count > 0) _log($"base GPU : paliers hors tolérance : {string.Join(", ", bad.Select(i => Code(Levels[i])))}");
+            if (bad.Count > 0) _log(Loc.Pick($"base GPU : paliers hors tolérance : {string.Join(", ", bad.Select(i => Code(Levels[i])))}", $"GPU base: steps out of tolerance: {string.Join(", ", bad.Select(i => Code(Levels[i])))}"));
             if (bad.Count < bestBad || (bad.Count == bestBad && err < bestErr - 1e-9))
-            { best = cur; bestErr = err; bestBad = bad.Count; bestMean = mean; bestMax = max; bestXyz = xyz; decision = it == 0 ? "base de départ" : "meilleure jusqu'ici"; }
-            else decision = "moins bonne : écartée";
+            { best = cur; bestErr = err; bestBad = bad.Count; bestMean = mean; bestMax = max; bestXyz = xyz; decision = it == 0 ? Loc.Pick("base de départ", "starting base") : Loc.Pick("meilleure jusqu'ici", "best so far"); }
+            else decision = Loc.Pick("moins bonne : écartée", "worse: discarded");
             hist.Add(new GrayRefineIteration(it, mean, max, xyz[^1].Y, decision, wxy.x, wxy.y, wDe));
             errs.Add(err);
-            if (!double.IsNaN(prevErr) && err > prevErr + 0.01 && bad.Count >= prevBad) { stop = $"la passe {it} dégrade les gris : meilleure passe conservée"; break; }
-            if (err < Good && bad.Count == 0) { stop = $"écart des gris < {Good * 100:0.#} % et chaque palier dans sa tolérance"; break; }
+            if (!double.IsNaN(prevErr) && err > prevErr + 0.01 && bad.Count >= prevBad) { stop = Loc.Pick($"la passe {it} dégrade les gris : meilleure passe conservée", $"pass {it} makes the greys worse: best pass kept"); break; }
+            if (err < Good && bad.Count == 0) { stop = Loc.Pick($"écart des gris < {Good * 100:0.#} % et chaque palier dans sa tolérance", $"grey deviation < {Good * 100:0.#} % and every step within tolerance"); break; }
             // gain moyen faible : on continue tant que des paliers hors tolérance rentrent (ombres noyées dans la moyenne)
-            if (!double.IsNaN(prevErr) && prevErr - err < MinGain && bad.Count >= prevBad) { stop = $"gain < {MinGain * 100:0.#} % (bruit de mesure)"; break; }
-            if (ratios.All(r => r == Vec3.All(1))) { stop = "tous les paliers sont dans le bruit de mesure"; break; }
-            if (it == MaxIterations) { stop = $"{MaxIterations} corrections faites"; break; }
+            if (!double.IsNaN(prevErr) && prevErr - err < MinGain && bad.Count >= prevBad) { stop = Loc.Pick($"gain < {MinGain * 100:0.#} % (bruit de mesure)", $"gain < {MinGain * 100:0.#} % (measurement noise)"); break; }
+            if (ratios.All(r => r == Vec3.All(1))) { stop = Loc.Pick("tous les paliers sont dans le bruit de mesure", "every step is within measurement noise"); break; }
+            if (it == MaxIterations) { stop = Loc.Pick($"{MaxIterations} corrections faites", $"{MaxIterations} corrections done"); break; }
             prevErr = err; prevBad = bad.Count;
             // signal réellement produit par la carte ≈ signal voulu / rapport (le rapport vaut voulu / effectif)
             var produced = expected.Select((s, i) => new Vec3(s.X / ratios[i].X, s.Y / ratios[i].Y, s.Z / ratios[i].Z)).ToArray();
             if (it == 0 && !NvPortable.IsPortable(cur) && IgnoresRegamma(cur, codes, produced, expected, ratios))
             {
                 // la carte remplace la regamma par sRGB : base portable (gris dans la degamma), remesurée à la passe suivante
-                _log("base GPU : la carte ignore la regamma (courbe sRGB à la place) → base portable, gris repris dans la degamma");
-                res0Note = "la carte ignore la regamma envoyée (courbe sRGB à la place) : base portable, gris portés par la degamma";
+                _log(Loc.Pick("base GPU : la carte ignore la regamma (courbe sRGB à la place) → base portable, gris repris dans la degamma", "GPU base: the card ignores the regamma (sRGB curve instead) → portable base, greys moved to the degamma"));
+                res0Note = Loc.Pick("la carte ignore la regamma envoyée (courbe sRGB à la place) : base portable, gris portés par la degamma", "the card ignores the regamma it is sent (sRGB curve instead): portable base, greys carried by the degamma");
                 cur = NvPortable.ToPortable(cur);
                 continue;
             }

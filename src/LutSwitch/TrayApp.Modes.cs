@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core;
 using LutSwitch.Core.Dwm;
 using LutSwitch.Core.Modes;
@@ -75,7 +76,7 @@ sealed partial class TrayApp
             int before = list.Count;
             var (sdr, hdr, comp) = ScreenLuts(d, gui);
             if (sdr != null && File.Exists(sdr)) list.Add(new(pos.Left, pos.Top, false, sdr, comp));
-            else if (sdr != null) WarnOnce("lut:" + sdr, $"{d.FriendlyName} : LUT introuvable ({sdr}).");
+            else if (sdr != null) WarnOnce("lut:" + sdr, Loc.Pick($"{d.FriendlyName} : LUT introuvable ({sdr}).", $"{d.FriendlyName}: LUT not found ({sdr})."));
             if (hdr != null && File.Exists(hdr)) list.Add(new(pos.Left, pos.Top, true, hdr, comp));
             var compText = comp switch { ScreenComposition.Force => "jeux composés", ScreenComposition.Desk => "bureau seulement", _ => "suit l'écran piloté" };
             if (list.Count > before) lines.Add($"{d.FriendlyName} : LUT DWM {Path.GetFileName(sdr ?? "—")} / {Path.GetFileName(hdr ?? "—")} ({compText})");
@@ -116,14 +117,14 @@ sealed partial class TrayApp
         var basePath = _cfg.InputPath(s.NvBase);
         var res = ScreenLut.ResidualPathFor(basePath);
         if (File.Exists(res) && File.GetLastWriteTimeUtc(res) >= File.GetLastWriteTimeUtc(basePath)) return res;
-        if (sdrLut == null || !File.Exists(sdrLut) || !File.Exists(basePath)) { WarnOnce("res:" + basePath, $"{d.FriendlyName} : Hybride sans LUT de référence pour calculer le résidu ({Path.GetFileName(basePath)})."); return null; }
+        if (sdrLut == null || !File.Exists(sdrLut) || !File.Exists(basePath)) { WarnOnce("res:" + basePath, Loc.Pick($"{d.FriendlyName} : Hybride sans LUT de référence pour calculer le résidu ({Path.GetFileName(basePath)}).", $"{d.FriendlyName}: Hybrid without a reference LUT to compute the residual ({Path.GetFileName(basePath)}).")); return null; }
         try
         {
             Log.Info($"{d.FriendlyName} : calcul du résidu {Path.GetFileName(res)} (base {Path.GetFileName(basePath)} contre {Path.GetFileName(sdrLut)})");
             Core.Fit.Residual.Compute(NvBase.Load(basePath), LutSwitch.Core.Icc.CubeLut.Load(sdrLut)).Save(res, Path.GetFileNameWithoutExtension(res));
             return res;
         }
-        catch (Exception ex) { WarnOnce("res:" + basePath, $"{d.FriendlyName} : résidu impossible ({ex.Message})."); return null; }
+        catch (Exception ex) { WarnOnce("res:" + basePath, Loc.Pick($"{d.FriendlyName} : résidu impossible ({ex.Message}).", $"{d.FriendlyName}: residual not computed ({ex.Message}).")); return null; }
     }
 
     // ── Base GPU des autres écrans NVIDIA (modes « gpu » / « hybrid » par écran) ──
@@ -143,7 +144,7 @@ sealed partial class TrayApp
                 _otherBase[d.DevicePath] = _state.State.Displays.TryGetValue(d.DevicePath, out var bk) && bk.TouchedByLutSwitch ? "(session précédente)" : null;
             var s = _cfg.DwmEngine.Screens.FirstOrDefault(x => x.Matches(d.FriendlyName, d.GdiName));
             string? path = s is { UsesBase: true } && !string.IsNullOrWhiteSpace(s.NvBase) ? _cfg.InputPath(s.NvBase) : null;
-            if (path != null && !File.Exists(path)) { WarnOnce("base:" + path, $"{d.FriendlyName} : base GPU introuvable ({path})."); path = null; }
+            if (path != null && !File.Exists(path)) { WarnOnce("base:" + path, Loc.Pick($"{d.FriendlyName} : base GPU introuvable ({path}).", $"{d.FriendlyName}: GPU base not found ({path}).")); path = null; }
             if (path != null && Displays.GetColorState(d).Mode != ColorMode.Sdr) path = null;
             list.Add((d, path, path == null ? null : $"{path}|{File.GetLastWriteTimeUtc(path).Ticks}"));
         }
@@ -189,7 +190,7 @@ sealed partial class TrayApp
     {
         if (_mode == ColorMode.Wcg)
         {
-            WarnOnce("acm", "ACM (gestion automatique des couleurs) est actif sur l'écran : la base GPU ne peut pas s'appliquer. Menu → Désactiver ACM.");
+            WarnOnce("acm", Loc.Pick("ACM (gestion automatique des couleurs) est actif sur l'écran : la base GPU ne peut pas s'appliquer. Menu → Désactiver ACM.", "ACM (automatic colour management) is on for this display: the GPU base cannot be applied. Menu → Turn off ACM."));
             return;
         }
         if (DateTime.Now < _v2RetryAfter) return;
@@ -200,16 +201,19 @@ sealed partial class TrayApp
         {
             if (!_cfg.Hdr.ClearStuckBase || _game != null)
             {
-                WarnOnce("hdr-stuck", $"{d.FriendlyName} : la base GPU SDR est restée active en HDR (HDR allumé hors LutSwitch) : pic et couleurs HDR faussés. " +
-                    "Éteins puis rallume le HDR avec LutSwitch (raccourci du profil HDR), ou active « HDR : retirer la base restée active » dans Réglages.");
+                WarnOnce("hdr-stuck", Loc.Pick(
+                    $"{d.FriendlyName} : la base GPU SDR est restée active en HDR (HDR allumé hors LutSwitch) : pic et couleurs HDR faussés. " +
+                    "Éteignez puis rallumez le HDR avec LutSwitch (raccourci du profil HDR), ou cochez « HDR : retirer la base GPU restée active » dans l'onglet Avancé.",
+                    $"{d.FriendlyName}: the SDR GPU base stayed active in HDR (HDR turned on outside LutSwitch): HDR peak and colours are wrong. " +
+                    "Turn HDR off and on again with LutSwitch (HDR profile hotkey), or tick “" + Loc.T("adv.hdrStuck") + "” in the Advanced tab."));
                 return;
             }
             if (DateTime.Now < _stuckRetryAfter) return;
             _stuckRetryAfter = DateTime.Now.AddMinutes(2);
             var err = await ClearStuckBaseAsync(d);
-            if (err != null) { WarnOnce("hdr-stuck-fail", $"{d.FriendlyName} : base GPU restée active en HDR, retrait impossible ({err}).", ToolTipIcon.Error); return; }
+            if (err != null) { WarnOnce("hdr-stuck-fail", Loc.Pick($"{d.FriendlyName} : base GPU restée active en HDR, retrait impossible ({err}).", $"{d.FriendlyName}: GPU base still active in HDR, could not remove it ({err})."), ToolTipIcon.Error); return; }
             _warned.Remove("hdr-stuck-fail");
-            Notify($"{d.FriendlyName} : HDR allumé hors LutSwitch avec la base GPU active : HDR éteint, base retirée, HDR rallumé (rien n'est appliqué en HDR).");
+            Notify(Loc.Pick($"{d.FriendlyName} : HDR allumé hors LutSwitch avec la base GPU active : HDR éteint, base retirée, HDR rallumé (rien n'est appliqué en HDR).", $"{d.FriendlyName}: HDR was turned on outside LutSwitch with the GPU base active: HDR off, base removed, HDR back on (nothing is applied in HDR)."));
             _cscActive = false;
             _mode = Displays.GetColorState(d).Mode;
             _planSig = null;
@@ -235,7 +239,7 @@ sealed partial class TrayApp
         // Deux moteurs de hook dans DWM = plantage : DwmLutGUI doit être coupé avant notre injection.
         if (target.HasLuts && DwmLutController.IsRunning())
         {
-            if (!await _dwm.StopAsync()) { _v2RetryAfter = DateTime.Now.AddSeconds(60); Notify("DwmLutGUI ne s'est pas fermé : moteur intégré non chargé.", ToolTipIcon.Error); return; }
+            if (!await _dwm.StopAsync()) { _v2RetryAfter = DateTime.Now.AddSeconds(60); Notify(Loc.Pick("DwmLutGUI ne s'est pas fermé : moteur intégré non chargé.", "DwmLutGUI did not close: integrated engine not loaded."), ToolTipIcon.Error); return; }
             if (!_state.State.DwmLutStoppedByLutSwitch) { _state.State.DwmLutStoppedByLutSwitch = true; _state.Save(); }
         }
 
@@ -251,15 +255,15 @@ sealed partial class TrayApp
             _planSig = sig;
             _warned.Remove("v2-fail");
             foreach (var n in plan.Notes) WarnOnce("note:" + n, n, ToolTipIcon.Info);
-            if (ctl.LastCheck is { Ok: false } chk) WarnOnce("verify", $"Base GPU : {chk.Detail}", ToolTipIcon.Warning);
-            if (steps.Count > 0 && _game != null && rule) Notify($"{_game.DisplayName} : composition forcée (LUT complète, +3 à 5 ms).");
+            if (ctl.LastCheck is { Ok: false } chk) WarnOnce("verify", Loc.Pick($"Base GPU : {chk.Detail}", $"GPU base: {chk.Detail}"), ToolTipIcon.Warning);
+            if (steps.Count > 0 && _game != null && rule) Notify(Loc.Pick($"{_game.DisplayName} : composition forcée (LUT complète, +3 à 5 ms).", $"{_game.DisplayName}: composition forced (full LUT, +3 to 5 ms)."));
         }
         catch (Exception ex)
         {
             _v2RetryAfter = DateTime.Now.AddSeconds(30);
             _planSig = null;
             Log.Error($"Mode {AppModes.Key(mode)} : {ex}");
-            WarnOnce("v2-fail", $"Échec du mode {ModeName(mode)} : {ex.Message}\nNouvel essai dans 30 s.", ToolTipIcon.Error);
+            WarnOnce("v2-fail", Loc.Pick($"Échec du mode {ModeName(mode)} : {ex.Message}\nNouvel essai dans 30 s.", $"Mode {ModeName(mode)} failed: {ex.Message}\nRetrying in 30 s."), ToolTipIcon.Error);
         }
     }
 
@@ -270,13 +274,13 @@ sealed partial class TrayApp
     {
         Log.Info($"{d.FriendlyName} : base GPU restée active en HDR (HDR allumé hors LutSwitch) → HDR éteint, base retirée, HDR rallumé.");
         Displays.SetAdvancedColor(d, false);
-        if (!await WaitModeAsync(d, ColorMode.Sdr)) return "le HDR ne s'est pas éteint";
+        if (!await WaitModeAsync(d, ColorMode.Sdr)) return Loc.Pick("le HDR ne s'est pas éteint", "HDR did not turn off");
         string? err = null;
         try { NvPipeline.Neutral(d, Log.Info); } catch (Exception ex) { err = ex.Message; }
-        if (err == null && BaseActive(d)) err = "la base est toujours active après la remise à neutre";
+        if (err == null && BaseActive(d)) err = Loc.Pick("la base est toujours active après la remise à neutre", "the base is still active after the reset");
         // HDR rallumé dans tous les cas : l'utilisateur l'avait allumé (sans base retirée, le pilote la regarderait en HDR, comme avant).
         Displays.SetAdvancedColor(d, true);
-        if (!await WaitModeAsync(d, ColorMode.Hdr)) return err ?? "le HDR ne s'est pas rallumé";
+        if (!await WaitModeAsync(d, ColorMode.Hdr)) return err ?? Loc.Pick("le HDR ne s'est pas rallumé", "HDR did not turn back on");
         Log.Info(err == null ? "  base retirée, HDR rallumé." : $"  échec : {err}");
         return err;
     });
@@ -291,7 +295,7 @@ sealed partial class TrayApp
         if (plan.DwmLut != null)
         {
             if (Displays.GetPosition(d) is { } pos) piloted = new(pos.Left, pos.Top, plan.DwmKind == DwmLutKind.Hdr, plan.DwmLut);
-            else WarnOnce("pos", $"Position de {d.FriendlyName} sur le bureau illisible : pas de LUT DWM.");
+            else WarnOnce("pos", Loc.Pick($"Position de {d.FriendlyName} sur le bureau illisible : pas de LUT DWM.", $"Could not read the desktop position of {d.FriendlyName}: no DWM LUT."));
         }
         return (plan, ModeController.DwmTarget(plan, piloted, OtherMonitorLuts(d)));
     }
@@ -311,7 +315,7 @@ sealed partial class TrayApp
                 var (plan, target) = BuildV2Plan(d, mode, hdr, hdr ? hdrDef : sdrDef);
                 if (target.HasLuts && DwmLutController.IsRunning())
                 {
-                    if (!_dwm.StopAsync().GetAwaiter().GetResult()) throw new InvalidOperationException("DwmLutGUI ne s'est pas fermé");
+                    if (!_dwm.StopAsync().GetAwaiter().GetResult()) throw new InvalidOperationException(Loc.Pick("DwmLutGUI ne s'est pas fermé", "DwmLutGUI did not close"));
                     if (!_state.State.DwmLutStoppedByLutSwitch) { _state.State.DwmLutStoppedByLutSwitch = true; _state.Save(); }
                 }
                 if (plan.NvBase != null) _state.MarkTouched(d);
@@ -343,12 +347,17 @@ sealed partial class TrayApp
         if (mode is AppMode.Hybrid or AppMode.DwmOnly or AppMode.PerGameRules && DwmInjector.IsLoaded() != true)
         {
             var dll = string.IsNullOrWhiteSpace(_cfg.DwmEngine.DllPath) ? DwmEngine.DefaultSourceDll(AppContext.BaseDirectory) : _cfg.DwmEngine.DllPath!;
-            if (!File.Exists(dll)) { Notify($"Moteur DWM introuvable : {dll}", ToolTipIcon.Error); return; }
+            if (!File.Exists(dll)) { Notify(Loc.Pick($"Moteur DWM introuvable : {dll}", $"DWM engine not found: {dll}"), ToolTipIcon.Error); return; }
             var r = MessageBox.Show(DialogOwner(), 
+                Loc.Pick(
                 $"Le mode « {ModeName(mode.Value)} » charge le moteur LUT intégré dans DWM (lutswitch_dwm.dll).\n" +
-                "DwmLutGUI sera coupé (deux moteurs ne peuvent pas cohabiter) ; les LUT des autres écrans déclarées dans DwmLutGUI sont reprises.\n" +
+                "DwmLutGUI sera coupé (deux moteurs ne peuvent pas cohabiter) ; les autres écrans suivent leur réglage de l'onglet Avancé.\n" +
                 (mode == AppMode.DwmOnly ? "\n⚠ Composition forcée partout : +3 à 5 ms de latence en jeu.\n" : "") +
-                "\nContinuer ?", "LutSwitch — moteur DWM", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                "\nContinuer ?",
+                $"“{ModeName(mode.Value)}” loads the integrated LUT engine into DWM (lutswitch_dwm.dll).\n" +
+                "DwmLutGUI will be stopped (two engines cannot run together); the other displays follow their setting in the Advanced tab.\n" +
+                (mode == AppMode.DwmOnly ? "\n⚠ Composition forced everywhere: +3 to 5 ms of input latency in games.\n" : "") +
+                "\nContinue?"), Loc.Pick("LutSwitch — moteur DWM", "LutSwitch — DWM engine"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (r != DialogResult.Yes) return;
         }
         await _op.WaitAsync();
@@ -371,9 +380,9 @@ sealed partial class TrayApp
             _appliedId = null;
             _warned.Clear();
             _v2RetryAfter = DateTime.MinValue;
-            Notify(mode == null ? "Comportement LutSwitch 1 (NVAPI en SDR, DwmLutGUI en HDR)." : $"Mode {ModeName(mode.Value)} : {ModeHint(mode.Value)}");
+            Notify(mode == null ? Loc.Pick("Comportement LutSwitch 1 (NVAPI en SDR, DwmLutGUI en HDR).", "LutSwitch 1 behaviour (NVAPI in SDR, DwmLutGUI in HDR).") : $"Mode {ModeName(mode.Value)} : {ModeHint(mode.Value)}");
         }
-        catch (Exception ex) { Log.Error($"Changement de mode : {ex}"); Notify($"Échec : {ex.Message}", ToolTipIcon.Error); }
+        catch (Exception ex) { Log.Error($"Changement de mode : {ex}"); Notify(Loc.Pick($"Échec : {ex.Message}", $"Failed: {ex.Message}"), ToolTipIcon.Error); }
         finally { _op.Release(); }
         await ReconcileAsync();
     }
@@ -392,10 +401,10 @@ sealed partial class TrayApp
         if (_plan != null && cur != null)
         {
             root.DropDownItems.Add(new ToolStripSeparator());
-            root.DropDownItems.Add(new ToolStripMenuItem("Actif : " + _plan.Describe()) { Enabled = false });
+            root.DropDownItems.Add(new ToolStripMenuItem(Loc.F("tray.active", _plan.Text)) { Enabled = false });
             if (_ctl?.LastCheck is { } chk) root.DropDownItems.Add(new ToolStripMenuItem((chk.Ok ? "✔ " : "⚠ ") + chk.Detail) { Enabled = false });
             var st = DwmIpc.QueryStatus(300);
-            root.DropDownItems.Add(new ToolStripMenuItem(st != null ? "DWM : " + st : "DWM : moteur intégré non chargé") { Enabled = false });
+            root.DropDownItems.Add(new ToolStripMenuItem(st != null ? "DWM: " + st : Loc.Pick("DWM : moteur intégré non chargé", "DWM: integrated engine not loaded")) { Enabled = false });
         }
         return root;
     }
@@ -403,7 +412,7 @@ sealed partial class TrayApp
     string? V2StatusText()
     {
         if (V2Mode is not { } m) return null;
-        return $"{ModeText(_mode)} — {ModeName(m)}" + (_plan != null ? $" ({(_plan.NvBase != null ? "base GPU" : "GPU neutre")}{(_plan.DwmKind != DwmLutKind.None ? " + DWM" : "")}{(_plan.ForceComposition ? ", composé" : "")})" : "");
+        return $"{ModeText(_mode)} — {ModeName(m)}" + (_plan != null ? $" ({(_plan.NvBase != null ? Loc.Pick("base GPU", "GPU base") : Loc.Pick("GPU neutre", "GPU neutral"))}{(_plan.DwmKind != DwmLutKind.None ? " + DWM" : "")}{(_plan.ForceComposition ? Loc.Pick(", composé", ", composed") : "")})" : "");
     }
 
     void ToggleGameComposition(GameEntry g)
@@ -420,9 +429,9 @@ sealed partial class TrayApp
         try
         {
             if (DwmInjector.IsLoaded() != true) return null;
-            return DwmInjector.Uninject(Log.Info) ? "Moteur DWM intégré retiré." : "Moteur DWM intégré : retrait incomplet.";
+            return DwmInjector.Uninject(Log.Info) ? Loc.Pick("Moteur DWM intégré retiré.", "Integrated DWM engine removed.") : Loc.Pick("Moteur DWM intégré : retrait incomplet.", "Integrated DWM engine: not fully removed.");
         }
-        catch (Exception ex) { return $"Moteur DWM intégré : {ex.Message}"; }
+        catch (Exception ex) { return Loc.Pick($"Moteur DWM intégré : {ex.Message}", $"Integrated DWM engine: {ex.Message}"); }
     }
 
     /// <summary>
@@ -448,8 +457,8 @@ sealed partial class TrayApp
             _state.MarkDitherTouched(d);
             var now = NvDither.Set(id, state, bits, mode);
             Log.Info($"{d.FriendlyName} : tramage → {now}");
-            if (!NvDither.Matches(now, state, bits, mode)) WarnOnce("dither", $"{d.FriendlyName} : tramage demandé non appliqué (relu : {now}).", ToolTipIcon.Warning);
+            if (!NvDither.Matches(now, state, bits, mode)) WarnOnce("dither", Loc.Pick($"{d.FriendlyName} : tramage demandé non appliqué (relu : {now}).", $"{d.FriendlyName}: requested dithering not applied (read back: {now})."), ToolTipIcon.Warning);
         }
-        catch (Exception ex) { WarnOnce("dither", $"{d.FriendlyName} : tramage : {ex.Message}", ToolTipIcon.Warning); }
+        catch (Exception ex) { WarnOnce("dither", Loc.Pick($"{d.FriendlyName} : tramage : {ex.Message}", $"{d.FriendlyName}: dithering: {ex.Message}"), ToolTipIcon.Warning); }
     }
 }

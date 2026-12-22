@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -30,7 +31,7 @@ public sealed class ProcessRunner : IProcessRunner
             WorkingDirectory = workDir ?? Environment.CurrentDirectory,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"impossible de lancer {exe}");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Pick($"impossible de lancer {exe}", $"could not start {exe}"));
         ChildJob.Attach(p);
         var so = p.StandardOutput.ReadToEndAsync(ct);
         var se = p.StandardError.ReadToEndAsync(ct);

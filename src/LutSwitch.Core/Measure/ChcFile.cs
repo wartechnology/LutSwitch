@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Buffers.Binary;
 using System.Text;
 using LutSwitch.Core.Color;
@@ -76,7 +77,7 @@ public sealed class ChcFile
     /// <summary>Gris 10 … 100 % (niveau, XYZ cd/m²).</summary>
     public IEnumerable<(double Level, Vec3 Xyz)> Grays()
     {
-        if (!HasGrays) throw new InvalidDataException($"{Path} : échelle de gris 10 pas introuvable (indices {GrayStart}…{GrayStart + Stride * 9})");
+        if (!HasGrays) throw new InvalidDataException(Loc.Pick($"{Path} : échelle de gris 10 pas introuvable (indices {GrayStart}…{GrayStart + Stride * 9})", $"{Path}: 10-step greyscale not found (indices {GrayStart}…{GrayStart + Stride * 9})"));
         for (int k = 0; k < GraySteps; k++)
             yield return ((k + 1) / 10.0, Triplets[GrayStart + Stride * k]);
     }

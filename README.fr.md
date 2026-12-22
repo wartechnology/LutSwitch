@@ -54,8 +54,8 @@ les autres écrans sont corrigés par le moteur DWM.
    la configuration existante est conservée).
 3. Lancer LutSwitch (droits administrateur demandés : NVAPI et moteur DWM).
 
-Désinstallation : dans LutSwitch, *Tout restaurer…* puis *Quitter* ; ensuite `Uninstall-LutSwitch.ps1` dans le dossier
-d'installation (demande confirmation ; profils et mesures gardés sauf demande).
+Désinstallation : dans LutSwitch, *Tout restaurer…* puis *Quitter* ; ensuite Paramètres Windows → Applications
+installées → LutSwitch (demande confirmation ; profils et mesures gardés sauf demande).
 
 Mises à jour : onglet Avancé → renseigner le dépôt GitHub (`propriétaire/nom`) → *Vérifier les mises à jour*. Rien n'est
 téléchargé automatiquement : la page de la nouvelle version s'ouvre.
@@ -63,8 +63,8 @@ téléchargé automatiquement : la page de la nouvelle version s'ouvre.
 ## Réversibilité
 
 Au premier lancement, l'état de chaque écran (pipeline NVIDIA, mode couleur, tramage) est sauvegardé dans
-`sauvegarde\etat-initial.json`. LutSwitch n'écrit jamais dans le firmware de l'écran, ne modifie pas le registre et
-ne supprime rien sans confirmation. Chaque réglage est une option qu'on peut remettre à l'état d'origine.
+`sauvegarde\etat-initial.json`. LutSwitch n'écrit jamais dans le firmware de l'écran et ne supprime rien sans
+confirmation. Registre : l'installation ajoute une seule clé, l'entrée « Applications installées », retirée à la désinstallation. Chaque réglage est une option qu'on peut remettre à l'état d'origine.
 
 ## Limites connues
 

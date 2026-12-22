@@ -40,13 +40,13 @@ public partial class MainView : UserControl
     async void AnchorGrays(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not MainViewModel.CalRow row) return;
-        var d = new OpenFileDialog { Title = Core.Localization.Loc.T("cal.anchor.pick"), Filter = "LUT 3D ou base GPU (*.cube;*.nvbase)|*.cube;*.nvbase" };
+        var d = new OpenFileDialog { Title = Core.Localization.Loc.T("cal.anchor.pick"), Filter = Core.Localization.Loc.Pick("LUT 3D ou base GPU", "3D LUT or GPU base") + " (*.cube;*.nvbase)|*.cube;*.nvbase" };
         if (d.ShowDialog() == true) await Vm.AnchorGraysAsync(row, d.FileName);
     }
 
     void AddCalibration(object sender, RoutedEventArgs e)
     {
-        var d = new OpenFileDialog { Filter = "Base GPU ou LUT 3D (*.nvbase;*.cube)|*.nvbase;*.cube" };
+        var d = new OpenFileDialog { Filter = Core.Localization.Loc.Pick("Base GPU ou LUT 3D", "GPU base or 3D LUT") + " (*.nvbase;*.cube)|*.nvbase;*.cube" };
         if (d.ShowDialog() == true) Vm.AddCalibrationFile(d.FileName);
     }
 
@@ -70,7 +70,7 @@ public partial class MainView : UserControl
 
     void ImportFile(object sender, RoutedEventArgs e)
     {
-        var d = new OpenFileDialog { Filter = "LUT / base / mesures (*.cube;*.nvbase;*.chc;*.ti3)|*.cube;*.nvbase;*.chc;*.ti3" };
+        var d = new OpenFileDialog { Filter = Core.Localization.Loc.Pick("LUT / base / mesures", "LUT / base / measurements") + " (*.cube;*.nvbase;*.chc;*.ti3)|*.cube;*.nvbase;*.chc;*.ti3" };
         if (d.ShowDialog() == true) Vm.ImportFile(d.FileName);
     }
 
@@ -79,6 +79,16 @@ public partial class MainView : UserControl
         var d = new OpenFolderDialog();
         if (d.ShowDialog() == true) Vm.ExportTo(d.FolderName);
     }
+}
+
+/// <summary>Nombre à virgule saisi à la main : « 0,7 » et « 0.7 » acceptés, affiché dans la langue de l'interface.</summary>
+public sealed class FlexibleNumber : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is double d ? d.ToString("0.###", Core.Localization.Loc.Culture) : "";
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        double.TryParse((value as string ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
+            ? d : DependencyProperty.UnsetValue;   // saisie illisible : ancienne valeur gardée, champ signalé en rouge
 }
 
 public sealed class InverseBoolToVisibility : IValueConverter

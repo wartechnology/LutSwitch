@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using LutSwitch.Core.Probe;
 
@@ -26,7 +27,7 @@ public sealed record LatencyStats(
     {
         c ??= CultureInfo.CurrentCulture;
         string F(double v) => double.IsNaN(v) ? "—" : v.ToString("0.0", c);
-        return string.Format(c, "{0} ({1:0} %) — entrée→affichage {2} ms moy., 1 % pires {3} ms — {4} img/s",
+        return string.Format(c, Loc.Pick("{0} ({1:0} %) — entrée→affichage {2} ms moy., 1 % pires {3} ms — {4} img/s", "{0} ({1:0} %) — input→display {2} ms mean, worst 1 % {3} ms — {4} fps"),
             DominantMode, ModeShare.TryGetValue(DominantMode, out var s) ? s * 100 : 0, F(InputLatencyMean), F(InputLatencyP99), F(Fps));
     }
 }
@@ -157,12 +158,12 @@ public sealed class PresentMonRunner
         var csv = Path.Combine(workDir, $"presentmon-{Path.GetFileNameWithoutExtension(processName)}-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
         var r = await _run.RunAsync(_exe, Args(processName, csv, seconds), workDir, TimeSpan.FromSeconds(seconds + 30), ct);
         if (!File.Exists(csv))
-            throw new InvalidOperationException($"PresentMon n'a pas produit de fichier (code {r.ExitCode}) :\n{string.Join('\n', r.All.Split('\n').TakeLast(8))}");
+            throw new InvalidOperationException(Loc.Pick($"PresentMon n'a pas produit de fichier (code {r.ExitCode}) :\n{string.Join('\n', r.All.Split('\n').TakeLast(8))}", $"PresentMon produced no file (code {r.ExitCode}):\n{string.Join('\n', r.All.Split('\n').TakeLast(8))}"));
         var all = PresentMonCsv.Load(csv);
         var stats = all.FirstOrDefault(s => s.Application.Equals(Path.GetFileName(processName), StringComparison.OrdinalIgnoreCase)
                                             || Path.GetFileNameWithoutExtension(s.Application).Equals(Path.GetFileNameWithoutExtension(processName), StringComparison.OrdinalIgnoreCase))
                     ?? all.FirstOrDefault()
-                    ?? throw new InvalidOperationException("aucune image capturée : le jeu affiche-t-il quelque chose (pas en pause, au premier plan) ?");
+                    ?? throw new InvalidOperationException(Loc.Pick("aucune image capturée : le jeu affiche-t-il quelque chose (pas en pause, au premier plan) ?", "no frame captured: is the game showing something (not paused, in the foreground)?"));
         return (stats, csv);
     }
 }

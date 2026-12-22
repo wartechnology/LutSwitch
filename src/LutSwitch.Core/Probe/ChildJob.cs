@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -63,13 +64,13 @@ public static class ArgyllDisplays
     {
         var psi = new ProcessStartInfo(ArgyllTools.Exe(bin, "dispwin"), "-?")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("dispwin introuvable");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Pick("dispwin introuvable", "dispwin not found"));
         ChildJob.Attach(p);
         var outTask = p.StandardOutput.ReadToEndAsync();
         var errTask = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } }
         var list = Parse(outTask.Result + "\n" + errTask.Result);
         return Find(list, gdiName)
-            ?? throw new InvalidOperationException($"écran {gdiName} absent de la liste d'Argyll ({string.Join(" ; ", list.Select(e => $"{e.Number} = {e.Name}"))}) : mesure annulée");
+            ?? throw new InvalidOperationException(Loc.Pick($"écran {gdiName} absent de la liste d'Argyll ({string.Join(" ; ", list.Select(e => $"{e.Number} = {e.Name}"))}) : mesure annulée", $"display {gdiName} missing from Argyll's list ({string.Join("; ", list.Select(e => $"{e.Number} = {e.Name}"))}): measurement cancelled"));
     }
 }

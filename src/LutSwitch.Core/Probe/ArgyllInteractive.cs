@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -26,7 +27,7 @@ public static class ArgyllInteractive
         };
         psi.Environment["ARGYLL_NOT_INTERACTIVE"] = "1";
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"impossible de lancer {exe}");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Pick($"impossible de lancer {exe}", $"could not start {exe}"));
         ChildJob.Attach(p);   // arrêté avec LutSwitch
         var all = new StringBuilder();
         var err = p.StandardError.ReadToEndAsync(ct);
@@ -87,7 +88,7 @@ public sealed class ProfilingRun
         Directory.CreateDirectory(workDir);
         var r = await new ProcessRunner().RunAsync(ArgyllTools.Exe(_bin, "targen"), ArgyllTools.TargenArgs(name, patches), workDir, TimeSpan.FromMinutes(5), ct);
         var ti1 = Path.Combine(workDir, name + ".ti1");
-        if (r.ExitCode != 0 || !File.Exists(ti1)) throw new InvalidOperationException("targen a échoué :\n" + r.All);
+        if (r.ExitCode != 0 || !File.Exists(ti1)) throw new InvalidOperationException(Loc.Pick("targen a échoué :\n", "targen failed:\n") + r.All);
         return ti1;
     }
 
@@ -100,7 +101,7 @@ public sealed class ProfilingRun
         var r = await ArgyllInteractive.RunAsync(ArgyllTools.Exe(_bin, "dispread"), Dispread.Args(o, name, display), workDir,
             TimeSpan.FromHours(3), ArgyllInteractive.AutoContinue, log, ct);
         var ti3 = Path.Combine(workDir, name + ".ti3");
-        if (r.ExitCode != 0 || !File.Exists(ti3)) throw new InvalidOperationException("dispread a échoué :\n" + string.Join('\n', r.All.Split('\n').TakeLast(15)));
+        if (r.ExitCode != 0 || !File.Exists(ti3)) throw new InvalidOperationException(Loc.Pick("dispread a échoué :\n", "dispread failed:\n") + string.Join('\n', r.All.Split('\n').TakeLast(15)));
         return ti3;
     }
 }

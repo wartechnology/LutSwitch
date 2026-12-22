@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -61,14 +62,14 @@ public static class DwmInjector
     /// </summary>
     public static void Inject(string sourceDll, Action<string>? log = null)
     {
-        if (!File.Exists(sourceDll)) throw new FileNotFoundException("DLL du moteur DWM introuvable", sourceDll);
+        if (!File.Exists(sourceDll)) throw new FileNotFoundException(Loc.Pick("DLL du moteur DWM introuvable", "DWM engine DLL not found"), sourceDll);
         if (IsForeignLoaded() == true)
-            throw new InvalidOperationException("La DLL de DwmLutGUI/colordwm (dwm_lut.dll) est chargée dans DWM : la couper d'abord (deux moteurs de hook = plantage).");
+            throw new InvalidOperationException(Loc.Pick("La DLL de DwmLutGUI/colordwm (dwm_lut.dll) est chargée dans DWM : la couper d'abord (deux moteurs de hook = plantage).", "The DwmLutGUI/colordwm DLL (dwm_lut.dll) is loaded in DWM: stop it first (two hook engines would crash)."));
         EnterDebugMode();
         ElevateToSystem();
         try
         {
-            if (!UnloadAll(log)) throw new InvalidOperationException("Impossible de retirer la version précédente de la DLL de DWM.");
+            if (!UnloadAll(log)) throw new InvalidOperationException(Loc.Pick("Impossible de retirer la version précédente de la DLL de DWM.", "Could not remove the previous version of the DLL from DWM."));
             Directory.CreateDirectory(Root);
             Secure(Root, directory: true);
             CopyWithRetry(sourceDll, InstalledDll);
@@ -88,7 +89,7 @@ public static class DwmInjector
             {
                 UnloadAll(log);
                 TryDelete(InstalledDll);
-                throw new InvalidOperationException("Échec du chargement/initialisation du moteur DWM (LUT invalide ou version de Windows non gérée). Voir C:\\DWMLOG\\dwm.log.");
+                throw new InvalidOperationException(Loc.Pick("Échec du chargement/initialisation du moteur DWM (LUT invalide ou version de Windows non gérée). Voir C:\\DWMLOG\\dwm.log.", "The DWM engine failed to load or start (invalid LUT or unsupported Windows version). See C:\\DWMLOG\\dwm.log."));
             }
             log?.Invoke("Moteur DWM injecté.");
         }
@@ -124,7 +125,7 @@ public static class DwmInjector
     static void EnterDebugMode()
     {
         try { Process.EnterDebugMode(); }
-        catch (Exception ex) { throw new InvalidOperationException("Mode débogage refusé (LutSwitch doit tourner en administrateur).", ex); }
+        catch (Exception ex) { throw new InvalidOperationException(Loc.Pick("Mode débogage refusé (LutSwitch doit tourner en administrateur).", "Debug privilege refused (LutSwitch must run as administrator)."), ex); }
     }
 
     /// <summary>Emprunte le jeton SYSTEM de lsass (comme DwmLutGUI) pour ouvrir dwm.exe et écrire dans ProgramData protégé.</summary>

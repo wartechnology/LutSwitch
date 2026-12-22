@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -40,7 +41,7 @@ public static class UpdateChecker
 
     public static async Task<UpdateInfo> CheckAsync(string repo, Version current, CancellationToken ct = default)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(repo, @"^[\w.-]+/[\w.-]+$")) throw new ArgumentException($"dépôt invalide : {repo} (attendu : propriétaire/nom)");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(repo, @"^[\w.-]+/[\w.-]+$")) throw new ArgumentException(Loc.Pick($"dépôt invalide : {repo} (attendu : propriétaire/nom)", $"invalid repository: {repo} (expected: owner/name)"));
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("LutSwitch", current.ToString()));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

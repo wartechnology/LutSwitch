@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using LutSwitch.Core.Color;
 
@@ -32,7 +33,7 @@ public sealed class CubeLut
                     case "LUT_3D_SIZE": size = int.Parse(parts[1], inv); data = new float[size * size * size * 3]; break;
                     case "DOMAIN_MIN": min = new(double.Parse(parts[1], inv), double.Parse(parts[2], inv), double.Parse(parts[3], inv)); break;
                     case "DOMAIN_MAX": max = new(double.Parse(parts[1], inv), double.Parse(parts[2], inv), double.Parse(parts[3], inv)); break;
-                    case "LUT_1D_SIZE": throw new NotSupportedException(".cube 1D non géré");
+                    case "LUT_1D_SIZE": throw new NotSupportedException(Loc.Pick(".cube 1D non géré", "1D .cube not supported"));
                 }
                 continue;
             }
@@ -42,7 +43,7 @@ public sealed class CubeLut
             data[n++] = float.Parse(s[1], inv);
             data[n++] = float.Parse(s[2], inv);
         }
-        if (data == null || n != data.Length) throw new InvalidDataException($"{path} : {n / 3} entrées lues, {size * size * size} attendues");
+        if (data == null || n != data.Length) throw new InvalidDataException(Loc.Pick($"{path} : {n / 3} entrées lues, {size * size * size} attendues", $"{path}: {n / 3} entries read, {size * size * size} expected"));
         return new CubeLut { Size = size, Title = title, Path = path, _data = data, _min = min, _max = max };
     }
 

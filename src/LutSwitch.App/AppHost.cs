@@ -70,7 +70,7 @@ public interface IAppHost
     /// <summary>Après l'assistant : profil mis à jour, mode réappliqué.</summary>
     void WizardCommitted(WizardOutcome o);
 
-    Task<VerifyResult> VerifyAsync(bool full, CancellationToken ct);
+    Task<VerifyResult> VerifyAsync(bool full, IProgress<MeasureProgress>? progress, CancellationToken ct);
     /// <summary>
     /// Vérification finale de l'écran piloté dans chaque mode disponible pour le profil actif (Latence minimale, Hybride, DWM seul) :
     /// même série de mires à travers le vrai chemin de chaque mode ; rapport unique. Le mode en service est remis à la fin.

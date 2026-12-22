@@ -40,6 +40,7 @@ public sealed class MainWindow : Window
     void OnLanguage()
     {
         Loc.Set(_host.Settings.Language);
+        Loc.ApplyCulture();
         if (_vm.AnyBusy) return;   // mesure en cours : la nouvelle langue s'appliquera à la prochaine ouverture
         int tab = View.FindName("Tabs") is System.Windows.Controls.TabControl t ? Math.Max(0, t.SelectedIndex) : 0;
         Dispatcher.BeginInvoke(() =>

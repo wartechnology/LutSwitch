@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Dwm;
 using LutSwitch.Core.Nvidia;
 
@@ -56,7 +57,7 @@ public sealed class ModeController
     /// <summary>Applique le plan. Renvoie les étapes jouées.</summary>
     public List<ModePlanner.Step> Apply(EnginePlan plan, ModePlanner.DwmState dwmTarget, Func<string, NvBase> loadBase)
     {
-        if (plan.IsDoubleCorrection) throw new InvalidOperationException("double correction refusée");
+        if (plan.IsDoubleCorrection) throw new InvalidOperationException(Loc.Pick("double correction refusée", "double correction refused"));
         NvBase? target = plan.NvBase != null ? loadBase(plan.NvBase) : null;
         var targetKey = target != null ? $"{plan.NvBase}|{target.Hash()}" : null;
 
@@ -94,7 +95,7 @@ public sealed class ModeController
                     {
                         // Arrêt demandé (export DwmLutShutdown : LUT désactivées) mais DLL encore mappée par DWM : elle reste
                         // dormante jusqu'à la prochaine ouverture de session. On ne boucle pas sur un retrait impossible.
-                        if (DwmIpc.QueryStatus(1500) is { LutCount: > 0 }) throw new InvalidOperationException("retrait du moteur DWM incomplet (LUT encore actives)");
+                        if (DwmIpc.QueryStatus(1500) is { LutCount: > 0 }) throw new InvalidOperationException(Loc.Pick("retrait du moteur DWM incomplet (LUT encore actives)", "DWM engine not fully removed (LUTs still active)"));
                         _log("  module DWM dormant (LUT désactivées) jusqu'à la prochaine ouverture de session.");
                     }
                     AppliedDwm = ModePlanner.DwmState.Empty;

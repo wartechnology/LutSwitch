@@ -107,7 +107,7 @@ sealed partial class TrayApp : IAppHost
     {
         var def = Def(_cfg.ActiveProfile);
         if (def == null || def.IsHdr) def = _cfg.Profiles.FirstOrDefault(p => !p.IsHdr);
-        return def ?? throw new InvalidOperationException("aucun profil SDR dans la configuration");
+        return def ?? throw new InvalidOperationException(Loc.Pick("aucun profil SDR dans la configuration", "no SDR profile in the settings"));
     }
 
     sealed class Lease : IDisposable
@@ -120,10 +120,10 @@ sealed partial class TrayApp : IAppHost
     /// <summary>Prend la main : réconciliation suspendue, tout neutre (base + DWM), fenêtre de mires ouverte. Rendue par le bail.</summary>
     async Task<(DisplayInfo D, PatternWindow Win, Lease L)> AcquireMeasurementAsync(bool neutralize, DisplayInfo? other = null)
     {
-        var piloted = Display() ?? throw new InvalidOperationException($"écran « {_cfg.Display} » introuvable");
+        var piloted = Display() ?? throw new InvalidOperationException(Loc.Pick($"écran « {_cfg.Display} » introuvable", $"display “{_cfg.Display}” not found"));
         var d = other ?? piloted;
-        if ((other == null ? _mode : Displays.GetColorState(d).Mode) == ColorMode.Hdr) throw new InvalidOperationException($"désactivez le HDR Windows sur {d.FriendlyName} avant de mesurer en SDR");
-        if (!await _op.WaitAsync(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("LutSwitch est occupé, réessayez");
+        if ((other == null ? _mode : Displays.GetColorState(d).Mode) == ColorMode.Hdr) throw new InvalidOperationException(Loc.Pick($"désactivez le HDR Windows sur {d.FriendlyName} avant de mesurer en SDR", $"turn off Windows HDR on {d.FriendlyName} before measuring in SDR"));
+        if (!await _op.WaitAsync(TimeSpan.FromSeconds(30))) throw new InvalidOperationException(Loc.Pick("LutSwitch est occupé, réessayez", "LutSwitch is busy, try again"));
         _busy = true;
         try
         {
@@ -236,7 +236,7 @@ sealed partial class TrayApp : IAppHost
     async Task<WizardSetup> CreateScreenWizardAsync(string bin, string screen, string? reuseTi3, ProfileDef? chosen = null)
     {
         var target = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(screen, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException($"écran « {screen} » introuvable");
+            ?? throw new InvalidOperationException(Loc.Pick($"écran « {screen} » introuvable", $"display “{screen}” not found"));
         bool nv; try { nv = NvPipeline.IsNvidia(target); } catch { nv = false; }
         var def = chosen ?? ActiveSdrProfile();
         var (d, win, measureLease) = await AcquireMeasurementAsync(neutralize: true, target);
@@ -297,7 +297,7 @@ sealed partial class TrayApp : IAppHost
         var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
         var def = Def(profileId) is { IsHdr: false } chosen ? chosen : ActiveSdrProfile();
         var target = TargetOf(def);
-        var piloted = Display() ?? throw new InvalidOperationException($"écran « {_cfg.Display} » introuvable");
+        var piloted = Display() ?? throw new InvalidOperationException(Loc.Pick($"écran « {_cfg.Display} » introuvable", $"display “{_cfg.Display}” not found"));
         var assets = await Task.Run(() => ProfileResolver.Resolve(_cfg, def));   // résidu éventuellement recalculé : hors du fil de l'interface
         if (V2Mode == null) throw new InvalidOperationException(Loc.T("verify.modes.v1"));
         var modes = VerifiableModes(piloted, assets);
@@ -334,7 +334,7 @@ sealed partial class TrayApp : IAppHost
                         var ctl = Controller(d);
                         if (plan.NvBase != null) _state.MarkTouched(d);
                         await Task.Run(() => ctl.Apply(plan, tgt, LoadBase));
-                        if (plan.NvBase != null && ctl.LastCheck is { Ok: false } chk) throw new InvalidOperationException($"base GPU non appliquée ({chk.Detail})");
+                        if (plan.NvBase != null && ctl.LastCheck is { Ok: false } chk) throw new InvalidOperationException(Loc.Pick($"base GPU non appliquée ({chk.Detail})", $"GPU base not applied ({chk.Detail})"));
                         await Task.Run(() => EnsureDither(d, plan.NvBase != null));
                         MeasureSession session = flip;
                         string? note = null;
@@ -347,7 +347,8 @@ sealed partial class TrayApp : IAppHost
                             note = Loc.T("verify.modes.note.desk");
                         }
                         else if (desk != null) { desk.Dispose(); desk = null; }
-                        var set = await session.RunAsync(ModeVerification.Plan(), null, ct, "vérification " + name);
+                        var prog = new Progress<MeasureProgress>(p => progress.Report(Loc.F("verify.modes.patch", name, p.Done, p.Total, p.Remaining.TotalMinutes)));
+                        var set = await session.RunAsync(ModeVerification.Plan(), prog, ct, "vérification " + name);
                         var c = ModeVerification.Evaluate(m, name, set, target);
                         c.Note = note ?? (m == AppMode.LatencyMin ? Loc.T("verify.modes.note.flip") : null);
                         checks.Add(c);
@@ -366,20 +367,16 @@ sealed partial class TrayApp : IAppHost
         }
         var report = Path.Combine(_cfg.OutputPath, $"verification-modes-{DateTime.Now:yyyyMMdd-HHmmss}.md");
         Directory.CreateDirectory(_cfg.OutputPath);
-        var head = $"Profil {def.Name}, écran {d.FriendlyName}\n\n" + (skipped.Count > 0 ? Loc.F("verify.modes.skipped", string.Join(", ", skipped)) + "\n\n" : "");
+        var head = Loc.Pick($"Profil {def.Name}, écran {d.FriendlyName}\n\n", $"Profile {def.Name}, display {d.FriendlyName}\n\n") + (skipped.Count > 0 ? Loc.F("verify.modes.skipped", string.Join(", ", skipped)) + "\n\n" : "");
         File.WriteAllText(report, head + ModeVerification.Markdown(checks));
         var main = checks.Where(c => c.Error == null).FirstOrDefault(c => c.Mode == (V2Mode is AppMode.PerGameRules ? AppMode.Hybrid : V2Mode))
                    ?? checks.FirstOrDefault(c => c.Error == null) ?? throw new InvalidOperationException(checks[0].Error);
-        _cfg.LastVerification = new LastVerification
-        {
-            Date = DateTime.Now, Profile = def.Name, Report = report,
-            GrayMean = main.Score.GrayStats.Mean, GrayMax = main.Score.GrayStats.Max, ColorMean = main.Score.PrimStats.Mean, ColorMax = main.Score.PrimStats.Max,
-        };
+        _cfg.LastVerification = LastVerification.Of(main.Score, main.Steps, main.Mode, def, report);
         SaveConfig();
         return new ModeVerifyResult(checks, report);
     }
 
-    async Task<VerifyResult> IAppHost.VerifyAsync(bool full, CancellationToken ct)
+    async Task<VerifyResult> IAppHost.VerifyAsync(bool full, IProgress<MeasureProgress>? progress, CancellationToken ct)
     {
         var bin = ArgyllTools.Locate(_cfg.Calibration.ArgyllBin) ?? throw new InvalidOperationException(Loc.T("wiz.probe.argyll.missing"));
         var def = ActiveSdrProfile();
@@ -395,23 +392,19 @@ sealed partial class TrayApp : IAppHost
             var plan = full ? MeasurementPlans.FullVerify() : MeasurementPlans.QuickVerify();
             VerifyResult v;
             if (assets.NvBase != null && V2Mode is not AppMode.DwmOnly and not AppMode.None)
-                v = await new Calibrator(new NvPipelineApplier(d, Log.Info), session, Log.Info).VerifyAsync(NvBase.Load(assets.NvBase), plan, target, null, ct);
+                v = await new Calibrator(new NvPipelineApplier(d, Log.Info), session, Log.Info).VerifyAsync(NvBase.Load(assets.NvBase), plan, target, null, ct, progress);
             else
             {
-                var set = await session.RunAsync(plan, null, ct, "vérification");
+                var set = await session.RunAsync(plan, progress, ct, "vérification");
                 var sc = Scoring.Score(set, target);
                 bool active = NvPipeline.State(d).IsActive;
-                v = new VerifyResult(new BaseCheck(active, !active, 0, active ? "base GPU active (non attendue dans ce mode)" : "base GPU neutre (attendu)"), sc, set,
-                    MeasureReport.Markdown(sc, "Vérification"));
+                v = new VerifyResult(new BaseCheck(active, !active, 0, active ? Loc.Pick("base GPU active (non attendue dans ce mode)", "GPU base active (not expected in this mode)") : Loc.Pick("base GPU neutre (attendu)", "GPU base neutral (expected)")), sc, set,
+                    MeasureReport.Markdown(sc, Loc.Pick("Vérification", "Check")));
             }
             var report = Path.Combine(_cfg.OutputPath, $"verification-{DateTime.Now:yyyyMMdd-HHmmss}.md");
             Directory.CreateDirectory(_cfg.OutputPath);
-            File.WriteAllText(report, $"Mode {(V2Mode is { } m ? Loc.ModeName(m) : "LutSwitch 1")}, profil {def.Name}\n\n" + v.Markdown);
-            _cfg.LastVerification = new LastVerification
-            {
-                Date = DateTime.Now, Profile = def.Name, Report = report,
-                GrayMean = v.Score.GrayStats.Mean, GrayMax = v.Score.GrayStats.Max, ColorMean = v.Score.PrimStats.Mean, ColorMax = v.Score.PrimStats.Max,
-            };
+            File.WriteAllText(report, $"Mode {(V2Mode is { } m ? Loc.ModeName(m) : "LutSwitch 1")}, {Loc.Pick("profil", "profile")} {def.Name}\n\n" + v.Markdown);
+            _cfg.LastVerification = LastVerification.Of(v.Score, ModeVerification.Steps(v.Score), V2Mode, def, report);
             SaveConfig();
             return v;
         }
@@ -424,7 +417,7 @@ sealed partial class TrayApp : IAppHost
         DisplayInfo? other = null;
         if (r.Screen != null)
             other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
+                    ?? throw new InvalidOperationException(Loc.Pick($"écran « {r.Screen} » introuvable", $"display “{r.Screen}” not found"));
         var dir = Path.GetDirectoryName(lutPath)!;
         var icc = FindIcc(r.Screen, r.Lut3D, r.NvBase, r.ResidualLut, r.Report) ?? throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
@@ -492,7 +485,7 @@ sealed partial class TrayApp : IAppHost
                 async (b, c) =>
                 {
                     var chk = await Task.Run(() => NvPipeline.ApplyBase(d, b, Log.Info), c);
-                    if (!chk.Active) throw new InvalidOperationException("base GPU non appliquée : " + chk.Detail);
+                    if (!chk.Active) throw new InvalidOperationException(Loc.Pick("base GPU non appliquée : ", "GPU base not applied: ") + chk.Detail);
                 },
                 async (signals, c) =>
                 {
@@ -518,7 +511,7 @@ sealed partial class TrayApp : IAppHost
         DisplayInfo? other = null;
         if (r.Screen != null)
             other = Displays.GetActive().FirstOrDefault(x => x.FriendlyName.Equals(r.Screen, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException($"écran « {r.Screen} » introuvable");
+                    ?? throw new InvalidOperationException(Loc.Pick($"écran « {r.Screen} » introuvable", $"display “{r.Screen}” not found"));
         var dir = Path.GetDirectoryName(basePath)!;
         var icc = FindIcc(r.Screen, r.NvBase, r.Lut3D, r.ResidualLut, r.Report) ?? throw new InvalidOperationException(Loc.T("cal.refine.noicc"));
         var model = new IccDisplayModel(IccFile.Load(icc));
@@ -639,7 +632,7 @@ sealed partial class TrayApp : IAppHost
         var dest = Path.Combine(inputs, Path.GetFileName(path));
         if (!Path.GetFullPath(path).Equals(Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
         {
-            if (File.Exists(dest)) throw new InvalidOperationException($"{Path.GetFileName(dest)} existe déjà dans {inputs} (rien n'est écrasé)");
+            if (File.Exists(dest)) throw new InvalidOperationException(Loc.Pick($"{Path.GetFileName(dest)} existe déjà dans {inputs} (rien n'est écrasé)", $"{Path.GetFileName(dest)} already exists in {inputs} (nothing is overwritten)"));
             File.Copy(path, dest);
         }
         var def = ActiveSdrProfile();
@@ -650,27 +643,27 @@ sealed partial class TrayApp : IAppHost
                 Core.Icc.CubeLut.Load(dest);                       // valide le fichier
                 def.Lut3D = Path.GetFileName(dest);
                 def.ResidualLut = null;                       // recalculé automatiquement pour la base du profil
-                msg = $"LUT 3D {Path.GetFileName(dest)} → profil {def.Name}";
+                msg = Loc.Pick($"LUT 3D {Path.GetFileName(dest)} → profil {def.Name}", $"3D LUT {Path.GetFileName(dest)} → profile {def.Name}");
                 CalibrationHistory.Activate(_cfg, def);
                 break;
             case ".nvbase":
                 NvBase.Load(dest);
                 def.NvBase = Path.GetFileName(dest);
                 def.ResidualLut = null;
-                msg = $"base GPU {Path.GetFileName(dest)} → profil {def.Name}";
+                msg = Loc.Pick($"base GPU {Path.GetFileName(dest)} → profil {def.Name}", $"GPU base {Path.GetFileName(dest)} → profile {def.Name}");
                 CalibrationHistory.Activate(_cfg, def);
                 break;
             case ".chc":
             {
                 var sc = Scoring.Score(ChcFile.Load(dest).ToSet(), TargetOf(def));
-                msg = $"mesures HCFR : gris {sc.GrayStats}, couleurs {sc.PrimStats}";
+                msg = Loc.Pick($"mesures HCFR : gris {sc.GrayStats}, couleurs {sc.PrimStats}", $"HCFR measurements: greys {sc.GrayStats}, colours {sc.PrimStats}");
                 break;
             }
             case ".ti3":
-                msg = $"mesures Argyll : {Ti3File.Load(dest).ToSet().Items.Count} patchs copiés dans {inputs}";
+                msg = Loc.Pick($"mesures Argyll : {Ti3File.Load(dest).ToSet().Items.Count} patchs copiés dans {inputs}", $"Argyll measurements: {Ti3File.Load(dest).ToSet().Items.Count} patches copied to {inputs}");
                 break;
             default:
-                throw new InvalidOperationException("format non reconnu (.cube, .nvbase, .chc, .ti3)");
+                throw new InvalidOperationException(Loc.Pick("format non reconnu (.cube, .nvbase, .chc, .ti3)", "unknown format (.cube, .nvbase, .chc, .ti3)"));
         }
         SaveConfig();
         _ctl?.Invalidate(); _planSig = null;
@@ -690,7 +683,7 @@ sealed partial class TrayApp : IAppHost
             if (File.Exists(dest)) continue;   // jamais d'écrasement
             File.Copy(f, dest); n++;
         }
-        return $"{n} fichier(s) du profil {def.Name} exporté(s) vers {folder}";
+        return Loc.Pick($"{n} fichier(s) du profil {def.Name} exporté(s) vers {folder}", $"{n} file(s) of profile {def.Name} exported to {folder}");
     }
 
     Task<LatencyReport> IAppHost.LatencyTestAsync(GameEntry game, CancellationToken ct) => LatencyTestCoreAsync(game, ct);

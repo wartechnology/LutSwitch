@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Runtime.InteropServices;
 
 namespace LutSwitch.Core.Nvidia;
@@ -16,9 +17,9 @@ public readonly record struct DitherInfo(DitherState State, DitherBits Bits, Dit
 
     public override string ToString()
     {
-        if (State == DitherState.Disabled) return "désactivé (forcé)";
-        if (State == DitherState.Default && Bits == 0 && Mode == 0) return "désactivé (défaut du pilote)";
-        return $"{BitCount(Bits)} bits {Mode} ({(State == DitherState.Default ? "défaut du pilote" : "forcé")})";
+        if (State == DitherState.Disabled) return Loc.Pick("désactivé (forcé)", "disabled (forced)");
+        if (State == DitherState.Default && Bits == 0 && Mode == 0) return Loc.Pick("désactivé (défaut du pilote)", "disabled (driver default)");
+        return $"{BitCount(Bits)} bits {Mode} ({(State == DitherState.Default ? Loc.Pick("défaut du pilote", "driver default") : Loc.Pick("forcé", "forced"))})";
     }
 
     /// <summary>« on », « off », « default » → état.</summary>

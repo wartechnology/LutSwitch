@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Text.Json;
 using LutSwitch.Core.Nvidia;
 
@@ -119,9 +120,9 @@ public sealed class StateManager
                 var now = NvDither.Set(NvApi.DisplayIdFromGdiName(d.GdiName), (DitherState)v[0], (DitherBits)v[1], (DitherMode)v[2]);
                 b.DitherTouchedByLutSwitch = false;
                 Save();
-                log($"{d.FriendlyName} : tramage d'origine remis ({now}).");
+                log(Loc.Pick($"{d.FriendlyName} : tramage d'origine remis ({now}).", $"{d.FriendlyName}: original dithering restored ({now})."));
             }
-            catch (Exception ex) { errors.Add($"{d.FriendlyName} : {ex.Message}"); log($"{d.FriendlyName} : tramage : {ex.Message}"); }
+            catch (Exception ex) { errors.Add($"{d.FriendlyName} : {ex.Message}"); log(Loc.Pick($"{d.FriendlyName} : tramage : {ex.Message}", $"{d.FriendlyName}: dithering: {ex.Message}")); }
         }
         return errors;
     }

@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 
 namespace LutSwitch.Core.Measure;
@@ -104,7 +105,7 @@ public static class Scoring
     /// </summary>
     public static ScoreResult Score(MeasurementSet set, ColorTarget target, bool bt1886Black = false)
     {
-        var white = set.White ?? throw new InvalidDataException("pas de mesure du blanc (100 %) dans la série");
+        var white = set.White ?? throw new InvalidDataException(Loc.Pick("pas de mesure du blanc (100 %) dans la série", "no white (100 %) measurement in the series"));
         double yw = white.Xyz.Y;
         var black = set.Items.FirstOrDefault(m => m.Patch.Kind == PatchKind.Black);
         double blackRel = bt1886Black && black != null ? black.Xyz.Y / yw : 0;

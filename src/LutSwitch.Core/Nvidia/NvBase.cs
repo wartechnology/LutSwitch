@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -76,14 +77,14 @@ public sealed class NvBase
         bool card = lines.Count == core + 1 + N && lines[core] == "CARD_REGAMMA";
         if ((lines.Count != core && !card) || lines[0] != "NVBASE 1" || lines[1] != "DEGAMMA"
             || lines[2 + N] != "MATRIX" || lines[2 + N + 4] != "REGAMMA")
-            throw new InvalidDataException($"{name} : fichier .nvbase invalide (structure)");
+            throw new InvalidDataException(Loc.Pick($"{name} : fichier .nvbase invalide (structure)", $"{name}: invalid .nvbase file (structure)"));
 
         double[] Row(string l, int count)
         {
             var p = l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length != count) throw new InvalidDataException($"{name} : ligne invalide « {l} »");
+            if (p.Length != count) throw new InvalidDataException(Loc.Pick($"{name} : ligne invalide « {l} »", $"{name}: invalid line “{l}”"));
             var v = p.Select(x => double.Parse(x, NumberStyles.Float, inv)).ToArray();
-            if (v.Any(x => !double.IsFinite(x))) throw new InvalidDataException($"{name} : valeur non finie « {l} »");
+            if (v.Any(x => !double.IsFinite(x))) throw new InvalidDataException(Loc.Pick($"{name} : valeur non finie « {l} »", $"{name}: non-finite value “{l}”"));
             return v;
         }
 

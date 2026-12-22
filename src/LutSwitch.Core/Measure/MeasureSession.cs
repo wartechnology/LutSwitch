@@ -1,3 +1,4 @@
+using LutSwitch.Core.Localization;
 using LutSwitch.Core.Color;
 using LutSwitch.Core.Patterns;
 using LutSwitch.Core.Probe;
@@ -57,7 +58,7 @@ public sealed class MeasureSession
                     var v = await _probe.ReadAsync(ct);
                     // Une mire à ≥ 5 % qui donne un XYZ nul : sonde retirée / retournée, ou écran éteint. On arrête plutôt que d'enregistrer des zéros.
                     if (Math.Max(p.Rgb.X, Math.Max(p.Rgb.Y, p.Rgb.Z)) >= 0.05 && v.X <= 0 && v.Y <= 0 && v.Z <= 0)
-                        throw new ProbeException($"lecture nulle sur « {p.Label} » : sonde retirée ou mal posée, ou écran éteint ?");
+                        throw new ProbeException(Loc.Pick($"lecture nulle sur « {p.Label} » : sonde retirée ou mal posée, ou écran éteint ?", $"zero reading on “{p.Label}”: probe removed or badly placed, or display off?"));
                     reads.Add(v);
                     if (_s.Adaptive && reads.Count >= 2 && Agree(reads)) break;
                 }
